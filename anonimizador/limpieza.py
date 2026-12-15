@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Limpieza de datos ocultos: control de cambios, comentarios, texto oculto, hojas y filas ocultas,
 tablas dinámicas, anotaciones, formularios, adjuntos, variables de documento y enlaces."""
 import re

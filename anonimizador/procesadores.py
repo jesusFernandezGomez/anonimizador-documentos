@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Anonimización de PDF (también escaneados, con OCR local), Word, Excel, PowerPoint, OpenDocument,
 correos (.eml/.msg), CSV y texto."""
 import csv

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Detección de datos personales en texto (enfocado a España). Todo se ejecuta en local."""
 import re
 import unicodedata

@@ -1,13 +1,13 @@
 ﻿; Instalador de Windows del Anonimizador (Inno Setup 6)
 #define AppName "Anonimizador de documentos"
-#define AppVersion "4.2.0"
+#define AppVersion "4.2.1"
 #define AppExe "Anonimizador.exe"
 
 [Setup]
 AppId={{6E2B7B1C-4C1A-4F7E-9C2D-3A7F51D20A11}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=Uso personal
+AppPublisher=Anonimizador de documentos (software libre, AGPL-3.0)
 DefaultDirName={autopf}\Anonimizador
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -16,6 +16,8 @@ PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
 OutputBaseFilename=Anonimizador_Setup_{#AppVersion}
 SetupIconFile=..\icono.ico
+LicenseFile=CONDICIONES.txt
+AppPublisherURL=https://github.com/jesusFernandezGomez/anonimizador-documentos
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -32,6 +34,9 @@ Name: "enviara"; Description: "Añadir «Enviar a > Anonimizador» al menú del 
 
 [Files]
 Source: "..\dist\Anonimizador\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "CONDICIONES.txt"; DestDir: "{app}"; DestName: "AVISO_LEGAL.txt"; Flags: ignoreversion
+Source: "..\LICENCIAS_TERCEROS.md"; DestDir: "{app}"; DestName: "LICENCIAS_TERCEROS.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

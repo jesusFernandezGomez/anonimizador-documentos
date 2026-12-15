@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Informe de anonimización en PDF (registro de la operación, útil para el RGPD).
 No incluye los datos personales: solo versiones enmascaradas."""
 import hashlib

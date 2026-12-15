@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pruebas de extremo a extremo con archivos PDF, Word y Excel generados al vuelo."""
 import docx
 import fitz

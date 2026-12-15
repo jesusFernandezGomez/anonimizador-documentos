@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Interfaz gráfica del Anonimizador de documentos (Windows, 100 % local)."""
 import copy
 import json
@@ -37,6 +39,7 @@ CONFIG = DATOS / "config.json"
 LOG = DATOS / "anonimizador.log"
 CLAVES = DATOS / "claves"
 
+REPO = "https://github.com/jesusFernandezGomez/anonimizador-documentos"
 PRIMARIO = ("#2563eb", "#3b82f6")
 PRIMARIO_HOVER = ("#1d4ed8", "#2563eb")
 VERDE = ("#16a34a", "#22c55e")
@@ -727,7 +730,7 @@ class App:
         self.root.update_idletasks()
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - 560) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - 470) // 3)
-        v.geometry(f"560x470+{x}+{y}")
+        v.geometry(f"560x520+{x}+{y}")
         v.resizable(False, False)
         v.transient(self.root)
         v.after(50, v.grab_set)
@@ -752,6 +755,10 @@ class App:
             ctk.CTkLabel(tx, text=tit, font=fuente(13, "bold"), anchor="w").pack(fill="x")
             ctk.CTkLabel(tx, text=desc, font=fuente(12), text_color=TEXTO_SUAVE, anchor="w", justify="left",
                          wraplength=430).pack(fill="x")
+
+        ctk.CTkLabel(v, text="Es una ayuda, no una garantía: revisa siempre el resultado antes de compartirlo. "
+                             "Software libre (AGPL-3.0), sin garantía. Más en «Acerca de».",
+                     font=fuente(11), text_color=TEXTO_SUAVE, wraplength=500, justify="center").pack(pady=(8, 0))
 
         def cerrar():
             self.cfg["bienvenida_vista"] = True
@@ -1301,6 +1308,12 @@ class App:
             "CSV y TXT antes de subirlos a herramientas de IA.\n\n"
             "Privacidad: todo el proceso se hace en este equipo. El programa no se conecta a Internet "
             "ni envía ningún dato.\n\n"
+            "Aviso: es una herramienta de ayuda. La detección automática puede dejar datos sin ocultar; "
+            "revisa siempre el resultado antes de compartirlo. No es asesoramiento jurídico y no garantiza el "
+            "cumplimiento del RGPD.\n\n"
+            "Software libre bajo licencia GNU AGPL-3.0 o posterior, SIN NINGUNA GARANTÍA. "
+            "Puedes redistribuirlo y modificarlo según esa licencia.\n"
+            f"Código fuente: {REPO}\n\n"
             f"Configuración y registro de errores en:\n{DATOS}"))
 
     def _limpiar_temporal(self):

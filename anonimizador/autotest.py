@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Prueba de funcionamiento del programa ya instalado:  Anonimizador.exe --autotest [carpeta]
 Genera documentos de ejemplo, los anonimiza con todas las funciones y comprueba el resultado."""
 import io

@@ -1,0 +1,29 @@
+# Licencias de componentes de terceros
+
+El instalador incluye estos componentes de código abierto, cada uno con su propia licencia:
+
+| Componente | Uso | Licencia |
+|---|---|---|
+| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) / MuPDF | PDF, OCR | AGPL-3.0 (o licencia comercial de Artifex) |
+| [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) y [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (spa, eng) | OCR | Apache-2.0 |
+| [spaCy](https://github.com/explosion/spaCy), thinc y dependencias | IA local de nombres | MIT |
+| Modelo `es_core_news_md` 3.8.0 | Nombres en español | GPL-3.0 |
+| Modelo `ca_core_news_sm` 3.8.0 | Nombres en catalán | GPL-3.0 |
+| Modelo `en_core_web_sm` 3.8.0 | Nombres en inglés | MIT |
+| [extract-msg](https://github.com/TeamMsgExtractor/msg-extractor) | Correos de Outlook (.msg) | GPL-3.0 |
+| RTFDE | Correos de Outlook | LGPL-3.0 |
+| [OpenCV](https://github.com/opencv/opencv-python) (opencv-python-headless) | Detección de caras | Apache-2.0 |
+| [python-docx](https://github.com/python-openxml/python-docx), [python-pptx](https://github.com/scanny/python-pptx), [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl) | Word, PowerPoint, Excel | MIT |
+| [lxml](https://github.com/lxml/lxml) | XML | BSD-3-Clause |
+| [NumPy](https://github.com/numpy/numpy) | Cálculo | BSD-3-Clause y otras permisivas |
+| [Pillow](https://github.com/python-pillow/Pillow) | Imágenes | MIT-CMU |
+| [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) | Interfaz | MIT |
+| [tkinterdnd2](https://github.com/Eliav2/tkinterdnd2) | Arrastrar y soltar | MIT |
+| olefile, compressed-rtf, beautifulsoup4, tzlocal, ebcdic, red-black-tree-mod | Dependencias de extract-msg | BSD / MIT |
+| [Python](https://www.python.org/) | Intérprete | PSF License |
+| [PyInstaller](https://github.com/pyinstaller/pyinstaller) (bootloader) | Empaquetado | GPL-2.0 con excepción que permite distribuir el resultado |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) | Instalador | Licencia de Inno Setup |
+
+Varios de estos componentes son copyleft: PyMuPDF (AGPL-3.0) y los modelos de spaCy en español y catalán y
+extract-msg (GPL-3.0). Por eso el programa completo se distribuye bajo **AGPL-3.0-or-later**, que es
+compatible con todos ellos. El código fuente completo está en este repositorio.

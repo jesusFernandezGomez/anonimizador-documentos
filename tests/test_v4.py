@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pruebas de la versión 4: OCR, imágenes, perfiles, informe y nuevos formatos."""
 import io
 import zipfile

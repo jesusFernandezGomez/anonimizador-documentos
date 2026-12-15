@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Análisis de imágenes 100 % local: caras (OpenCV), firmas (heurística) y texto personal (OCR de Tesseract
 integrado en PyMuPDF). También genera las imágenes de sustitución."""
 import hashlib

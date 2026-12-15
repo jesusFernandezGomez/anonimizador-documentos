@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Listas de nombres y apellidos frecuentes en España (fuente orientativa: INE).
 Se usan para detectar nombres de persona sin necesidad de conexión a Internet."""
 

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Comprobación final: una segunda pasada sobre los archivos ya guardados que avisa si queda algo
 con pinta de dato personal (en el texto, en comentarios, propiedades, enlaces, textos alternativos...)."""
 import re

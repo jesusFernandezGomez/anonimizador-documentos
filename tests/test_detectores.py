@@ -1,3 +1,5 @@
+# Copyright (C) 2026 jesusFernandezGomez y colaboradores
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pruebas automáticas de la detección. Ejecutar con:  python -m pytest tests"""
 import pytest
 
