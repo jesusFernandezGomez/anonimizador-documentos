@@ -1,6 +1,6 @@
 ﻿; Instalador de Windows del Anonimizador (Inno Setup 6)
 #define AppName "Anonimizador de documentos"
-#define AppVersion "4.2.1"
+#define AppVersion "4.3.0"
 #define AppExe "Anonimizador.exe"
 
 [Setup]

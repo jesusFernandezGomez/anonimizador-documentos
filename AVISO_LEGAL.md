@@ -22,7 +22,7 @@ datos personales.
 ## 3. No es asesoramiento jurídico
 El programa no es asesoramiento legal y no garantiza el cumplimiento del RGPD, de la LOPDGDD ni de otra
 normativa. En concreto:
-- El modo **«Etiquetas»** (`[PERSONA_1]`…) con tabla de correspondencias es una **seudonimización**, no una
+- Los modos **«Etiquetas»** (`[PERSONA_1]`…) y **«Seudónimos»** (datos inventados) con tabla de correspondencias son una **seudonimización**, no una
   anonimización en el sentido del RGPD (considerando 26). Quien tenga la tabla puede recuperar los datos.
 - El modo **«Tachado»** no guarda tabla, pero el contexto del documento puede seguir permitiendo
   identificar a una persona.

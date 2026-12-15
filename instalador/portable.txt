@@ -1,0 +1,13 @@
+ANONIMIZADOR DE DOCUMENTOS - VERSIÓN PORTABLE
+
+No hace falta instalar nada: haz doble clic en Anonimizador.exe.
+
+Mientras exista este archivo (portable.txt) junto al programa, la configuración, el registro de errores y las
+tablas de correspondencias (claves para restaurar los datos) se guardan en la subcarpeta «datos», no en el PC.
+Así puedes llevarlo en un USB.
+
+IMPORTANTE: la carpeta «datos\claves» contiene los datos reales que has ocultado. Protégela y no la compartas,
+y no subas nunca esta carpeta a la IA.
+
+Licencia: GNU AGPL-3.0 o posterior (LICENSE.txt). Lee el aviso legal (AVISO_LEGAL.txt): es una herramienta de
+ayuda, sin garantía; revisa siempre el resultado antes de compartirlo.

@@ -34,11 +34,23 @@ except Exception:  # la app funciona igual sin arrastrar y soltar
     HAY_DND = False
 
 APP = "Anonimizador"
-DATOS = Path(os.environ.get("APPDATA", Path.home())) / "Anonimizador"
+def _carpeta_datos():
+    """Normalmente %APPDATA%\\Anonimizador. En la versión portable (hay un archivo «portable.txt» junto al
+    programa) todo se guarda en la subcarpeta «datos», para poder llevarlo en un USB sin dejar rastro en el PC."""
+    if getattr(sys, "frozen", False):
+        junto = Path(sys.executable).resolve().parent
+        if (junto / "portable.txt").exists():
+            return junto / "datos"
+    return Path(os.environ.get("APPDATA", Path.home())) / "Anonimizador"
+
+
+DATOS = _carpeta_datos()
+PORTABLE = DATOS.name == "datos"
 CONFIG = DATOS / "config.json"
 LOG = DATOS / "anonimizador.log"
 CLAVES = DATOS / "claves"
 
+MODOS = {"Etiquetas": "etiqueta", "Seudónimos": "seudonimo", "Tachado": "tachado"}
 REPO = "https://github.com/jesusFernandezGomez/anonimizador-documentos"
 PRIMARIO = ("#2563eb", "#3b82f6")
 PRIMARIO_HOVER = ("#1d4ed8", "#2563eb")
@@ -322,11 +334,12 @@ class App:
         self.sw_ia.pack(anchor="w", padx=10, pady=(10, 2))
 
         ctk.CTkLabel(der, text="Cómo sustituir los datos", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
-        self.modo = ctk.CTkSegmentedButton(der, values=["Etiquetas [PERSONA_1]", "Tachado ████"],
-                                           selected_color=PRIMARIO, font=fuente(12))
-        self.modo.set("Tachado ████" if self.cfg.get("modo") == "tachado" else "Etiquetas [PERSONA_1]")
+        self.modo = ctk.CTkSegmentedButton(der, values=list(MODOS), selected_color=PRIMARIO, font=fuente(12))
+        self.modo.set(next((k for k, v in MODOS.items() if v == self.cfg.get("modo")), "Etiquetas"))
         self.modo.pack(fill="x", padx=10)
-        ctk.CTkLabel(der, text="Con etiquetas la IA entiende quién es quién y luego puedes recuperar los datos reales.",
+        ctk.CTkLabel(der, text="Etiquetas: [PERSONA_1]. Seudónimos: datos inventados y realistas (Lucía Romero, "
+                               "un DNI falso…). Con ambos la IA entiende quién es quién y luego recuperas los datos "
+                               "reales. Tachado: ████, sin vuelta atrás.",
                      font=fuente(11), text_color=TEXTO_SUAVE, wraplength=340, justify="left", anchor="w"
                      ).pack(fill="x", padx=10, pady=(2, 0))
 
@@ -705,8 +718,8 @@ class App:
         self.txt_rapido_out.delete("1.0", "end")
         self.txt_rapido_out.insert("1.0", resultado)
         msg = f"{len(hs)} datos ocultados."
-        if an.modo == "etiqueta" and an.correspondencias_usadas():
-            clave = guardar_clave(an.correspondencias_usadas(), ["Texto rápido: " + " ".join(texto.split())[:40] + "…"])
+        if an.reversible() and an.correspondencias_usadas():
+            clave = guardar_clave(an.correspondencias_clave(), ["Texto rápido: " + " ".join(texto.split())[:40] + "…"])
             if clave:
                 self._registrar_clave(clave)
                 msg += " Cuando la IA responda, usa la pestaña «Restaurar» para recuperar los datos reales."
@@ -772,7 +785,8 @@ class App:
         t = Tarjeta(self.tab_rest)
         t.pack(fill="both", expand=True)
         ctk.CTkLabel(t, text="Devuelve los datos reales a la respuesta de la IA", font=fuente(16, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
-        ctk.CTkLabel(t, text="Pega la respuesta que contiene etiquetas como [PERSONA_1] o [DNI_2] y pulsa Restaurar, "
+        ctk.CTkLabel(t, text="Pega la respuesta que contiene etiquetas como [PERSONA_1] o [DNI_2] (o los seudónimos "
+                             "inventados) y pulsa Restaurar, "
                      "o restaura directamente un archivo (Word, Excel, PDF, TXT) que te haya devuelto la IA.",
                      font=fuente(12), text_color=TEXTO_SUAVE, wraplength=980, justify="left").pack(anchor="w", padx=16)
         fila = ctk.CTkFrame(t, fg_color="transparent")
@@ -858,7 +872,7 @@ class App:
             "personalizadas": self.txt_pers.get("1.0", "end").strip(),
             "excluidas": self.ent_excl.get(),
             "usar_ia": self.var_ia.get(),
-            "modo": "tachado" if self.modo.get().startswith("Tachado") else "etiqueta",
+            "modo": MODOS.get(self.modo.get(), "etiqueta"),
             "carpeta_salida": self.carpeta_salida,
             "perfil": self.perfil.get(),
             "imagenes": self._modo_img(),
@@ -935,8 +949,8 @@ class App:
                 avisos.append(f"{ruta.name}: error al procesarlo ({e}).")
         clave = None
         usadas = an.correspondencias_usadas()
-        if fase == "guardar" and salidas and an.modo == "etiqueta" and usadas:
-            clave = guardar_clave(usadas, [a.name for a in archivos])
+        if fase == "guardar" and salidas and an.reversible() and usadas:
+            clave = guardar_clave(an.correspondencias_clave(), [a.name for a in archivos])
         self.sospechas = []
         if fase == "guardar" and salidas and self.cfg.get("comprobar", True):
             self.cola.put(("estado", ("Comprobación final: buscando datos que sigan a la vista…", 0.97)))
@@ -1022,7 +1036,7 @@ class App:
             if buscar and buscar not in orig.lower() and buscar not in etq.lower():
                 continue
             ok = self.marcados.get(etq, True)
-            sust = "████████" if self.an.modo == "tachado" else etq
+            sust = self.an.sustitucion(etq)
             tags = ([] if ok else ["off"]) + (["par"] if i % 2 else [])
             self.tabla.insert("", "end", iid=etq, values=("☑" if ok else "☐", tipo, orig, sust, self.an.ocurrencias[etq],
                                                           ", ".join(sorted(self.an.archivos_de.get(etq, [])))), tags=tags)
@@ -1303,7 +1317,7 @@ class App:
 
     def acerca_de(self):
         messagebox.showinfo(f"Acerca de {APP}", (
-            f"Anonimizador de documentos  ·  versión {__version__}\n\n"
+            f"Anonimizador de documentos  ·  versión {__version__}{'  (portable)' if PORTABLE else ''}\n\n"
             "Elimina datos personales de PDF (también escaneados), Word, Excel, PowerPoint, OpenDocument, correos, "
             "CSV y TXT antes de subirlos a herramientas de IA.\n\n"
             "Privacidad: todo el proceso se hace en este equipo. El programa no se conecta a Internet "

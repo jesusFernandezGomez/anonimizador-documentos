@@ -77,15 +77,17 @@ def generar_informe(ruta_pdf: Path, an, originales: list, salidas: list, avisos:
                          for t, (d, n) in sorted(por_tipo.items(), key=lambda x: -x[1][1]))
     orden = sorted(usados, key=lambda e: (list(CATEGORIAS).index(an.tipo_de[e]), int(re.findall(r"\d+", e)[-1])))
     filas_det = "".join(
-        f"<tr><td>{_e(e if an.modo == 'etiqueta' else '████')}</td><td>{_e(CATEGORIAS[an.tipo_de[e]][1])}</td>"
+        f"<tr><td>{_e(an.sustitucion(e) if an.modo != 'tachado' else '████')}</td><td>{_e(CATEGORIAS[an.tipo_de[e]][1])}</td>"
         f"<td>{_e(an.descripcion.get(e) or enmascarar(an.originales[e], an.tipo_de[e]))}</td>"
         f"<td>{an.ocurrencias[e]}</td><td>{_e(', '.join(sorted(an.archivos_de.get(e, ()))))}</td></tr>" for e in orden)
     filas_excl = "".join(f"<tr><td>{_e(CATEGORIAS[an.tipo_de[e]][1])}</td>"
                          f"<td>{_e(an.descripcion.get(e) or enmascarar(an.originales[e], an.tipo_de[e]))}</td></tr>"
                          for e in excluidos)
     categorias = ", ".join(CATEGORIAS[k][1] for k in CATEGORIAS if k in an.activas)
-    modo = ("Seudonimización con etiquetas coherentes ([PERSONA_1]…). La tabla de correspondencias se conserva "
-            "solo en este equipo." if an.modo == "etiqueta" else "Supresión irreversible (tachado).")
+    modo = {"etiqueta": "Seudonimización con etiquetas coherentes ([PERSONA_1]…). La tabla de correspondencias se "
+                        "conserva solo en este equipo.",
+            "seudonimo": "Seudonimización con datos inventados realistas (nombres, DNI, correos…). La tabla de "
+                         "correspondencias se conserva solo en este equipo."}.get(an.modo, "Supresión irreversible (tachado).")
     notas = "".join(f"<p>• {_e(a)}</p>" for a in dict.fromkeys(list(an.avisos_info) + list(avisos)))
 
     cuerpo = f"""
@@ -115,7 +117,7 @@ def generar_informe(ruta_pdf: Path, an, originales: list, salidas: list, avisos:
 <h2>Nota</h2>
 <p class="nota">Este informe deja constancia de la operación de anonimización realizada sobre los documentos indicados.
 No contiene los datos personales originales: los valores aparecen enmascarados. Las huellas SHA-256 permiten comprobar
-que los archivos no se han modificado después. {'Al usar etiquetas, los datos están seudonimizados (art. 4.5 del RGPD): quien tenga la tabla de correspondencias podría reidentificarlos, por lo que debe custodiarse en el equipo y no compartirse. ' if an.modo == 'etiqueta' else ''}
+que los archivos no se han modificado después. {'Al usar etiquetas, los datos están seudonimizados (art. 4.5 del RGPD): quien tenga la tabla de correspondencias podría reidentificarlos, por lo que debe custodiarse en el equipo y no compartirse. ' if an.modo != 'tachado' else ''}
 La detección es automática y fue revisada por el usuario antes de guardar; se recomienda revisar visualmente los documentos antes de compartirlos.</p>
 """
     story = fitz.Story(html=cuerpo, user_css=CSS)

@@ -402,6 +402,7 @@ class Anonimizador:
 
     modo = "etiqueta" -> [PERSONA_1], [DNI_1]...  (reversible con la clave)
     modo = "tachado"  -> ████████ (irreversible)
+    modo = "seudonimo" -> «Lucía Romero Vidal», un DNI inventado... (reversible con la clave)
     """
 
     TACHADO = "\u2588" * 8
@@ -423,6 +424,8 @@ class Anonimizador:
         self.cache_imagenes = {}
         self.avisos_info = []          # notas para el informe (páginas con OCR, imágenes tapadas...)
         self.forzados = {}             # texto -> tipo: datos añadidos tras la comprobación final
+        self.seudonimo_de = {}         # etiqueta -> seudónimo realista (modo «seudonimo»)
+        self._generador = None
         self.reiniciar_estadisticas()
 
     def reiniciar_estadisticas(self):
@@ -473,10 +476,34 @@ class Anonimizador:
             self.originales[etq] = re.sub(r"\s+", " ", texto).strip()
             self.tipo_de[etq] = tipo
         etq = self.tabla[clave]
+        if self.modo == "seudonimo" and etq not in self.seudonimo_de:
+            self.seudonimo_de[etq] = self._seudonimo(tipo, texto) or etq
         self.estadisticas[tipo] = self.estadisticas.get(tipo, 0) + 1
         self.ocurrencias[etq] = self.ocurrencias.get(etq, 0) + 1
         self.archivos_de.setdefault(etq, set()).add(getattr(self, "archivo_actual", ""))
+        if self.modo == "seudonimo":
+            return self.seudonimo_de.get(etq, etq)
         return self.TACHADO if self.modo == "tachado" else etq
+
+    def _seudonimo(self, tipo, texto):
+        from .seudonimos import GeneradorSeudonimos
+        if self._generador is None:
+            self._generador = GeneradorSeudonimos()
+        self._generador.evitar = {re.sub(r"\s+", " ", o).strip().lower() for o in self.originales.values()}
+        return self._generador.generar(tipo, texto)
+
+    def sustitucion(self, etq):
+        """Lo que se ve en el documento en lugar del dato: la etiqueta, el seudónimo o el tachado."""
+        if self.modo == "seudonimo":
+            return self.seudonimo_de.get(etq, etq)
+        return self.TACHADO if self.modo == "tachado" else etq
+
+    def reversible(self):
+        return self.modo in ("etiqueta", "seudonimo")
+
+    def correspondencias_clave(self):
+        """Lo que se guarda en la clave para restaurar: {texto que aparece en el documento: dato original}."""
+        return {self.sustitucion(e): o for e, o in self.correspondencias_usadas().items()}
 
     def correspondencias_usadas(self):
         """Etiqueta -> original, solo de los datos realmente sustituidos en la última pasada."""
@@ -518,7 +545,16 @@ class Restaurador:
     modo = "etiqueta"
 
     def __init__(self, originales: dict):
-        self.originales = {k.upper(): v for k, v in originales.items()}
+        # las claves pueden ser etiquetas ([PERSONA_1]) o seudónimos («Lucía Romero Vidal»)
+        self.originales = {k.upper(): v for k, v in originales.items() if RE_ETIQUETA.fullmatch(k.strip())}
+        self.seudonimos = {re.sub(r"\s+", " ", k.strip()).lower(): v for k, v in originales.items()
+                           if not RE_ETIQUETA.fullmatch(k.strip()) and len(k.strip()) >= 3}
+        self.re_seudonimos = None
+        if self.seudonimos:
+            claves = sorted(self.seudonimos, key=len, reverse=True)
+            self.re_seudonimos = re.compile(
+                "|".join(r"(?<!\w)" + r"\s+".join(re.escape(p) for p in k.split()) + r"(?!\w)" for k in claves),
+                re.IGNORECASE)
         self.activas = set()
         self.estadisticas = {}
         self.ocurrencias = {}
@@ -527,13 +563,22 @@ class Restaurador:
         self.opciones = {"ocr": False, "imagenes": "no", "capa_ocr": False}
 
     def _orig(self, etq):
-        return self.originales.get("[" + re.sub(r"\s+", "_", etq.strip("[] ").upper()) + "]")
+        orig = self.originales.get("[" + re.sub(r"\s+", "_", etq.strip("[] ").upper()) + "]")
+        if orig is None:
+            orig = self.seudonimos.get(re.sub(r"\s+", " ", etq.strip()).lower())
+        return orig
 
     def hallazgos(self, texto, ocr=False):
         res = []
         for m in RE_ETIQUETA.finditer(texto or ""):
             if self._orig(m.group(0)) is not None:
                 res.append(Hallazgo(m.start(), m.end(), "RESTAURADO", m.group(0)))
+        if self.re_seudonimos is not None:
+            ocupado = [(h.inicio, h.fin) for h in res]
+            for m in self.re_seudonimos.finditer(texto or ""):
+                if not any(m.start() < f and i < m.end() for i, f in ocupado):
+                    res.append(Hallazgo(m.start(), m.end(), "RESTAURADO", m.group(0)))
+            res.sort(key=lambda h: h.inicio)
         return res
 
     def etiqueta(self, tipo, texto, contexto=None):
@@ -554,8 +599,5 @@ class Restaurador:
 
 
 def restaurar_texto(texto: str, originales: dict) -> str:
-    """Sustituye las etiquetas [PERSONA_1] por los datos originales (para la respuesta de la IA)."""
-    def repl(m):
-        etq = "[" + m.group(1).upper().replace(" ", "_") + "]"
-        return originales.get(etq, m.group(0))
-    return re.sub(r"\[\s*([A-Za-z]+[ _]\d+)\s*\]", repl, texto)
+    """Sustituye las etiquetas [PERSONA_1] (o los seudónimos) por los datos originales (para la respuesta de la IA)."""
+    return Restaurador(originales).anonimizar_texto(texto)[0]

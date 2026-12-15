@@ -188,8 +188,10 @@ def bloques(ruta: Path):
         yield from lector(ruta)
 
 
-def _sin_etiquetas(texto: str) -> str:
+def _sin_etiquetas(texto: str, re_seudonimos=None) -> str:
     texto = RE_ETIQUETA.sub(lambda m: "·" * len(m.group(0)), texto)
+    if re_seudonimos is not None:  # los seudónimos inventados tampoco son datos reales
+        texto = re_seudonimos.sub(lambda m: "·" * len(m.group(0)), texto)
     return texto.replace("█", "·")
 
 
@@ -211,6 +213,11 @@ def comprobar(rutas, an) -> list:
             continue
         originales[re.sub(r"\s+", " ", orig.strip()).lower()] = (tipo, orig)
     resultado, vistos = [], set()
+    seud = [v for v in getattr(an, "seudonimo_de", {}).values() if not RE_ETIQUETA.fullmatch(v)]
+    re_seud = None
+    if seud:
+        re_seud = re.compile("|".join(r"(?<!\w)" + r"\s+".join(re.escape(p) for p in v.split()) + r"(?!\w)"
+                                      for v in sorted(seud, key=len, reverse=True)), re.IGNORECASE)
     for ruta in rutas:
         ruta = Path(ruta)
         try:
@@ -220,7 +227,7 @@ def comprobar(rutas, an) -> list:
         for donde, texto in lista:
             if not texto or not texto.strip():
                 continue
-            limpio = _sin_etiquetas(texto)
+            limpio = _sin_etiquetas(texto, re_seud)
             hs = detectar(limpio, an.activas, an.personalizadas, an.excluidas, getattr(an, "ia", None), ocr=True,
                           forzados=getattr(an, "forzados", None))
             for h in hs:

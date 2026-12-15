@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Etiqueta de la versión (p. ej. v4.2.1), o «prueba» para compilar sin publicar"
+        description: "Etiqueta de la versión (p. ej. v4.3.0), o «prueba» para compilar sin publicar"
         required: true
 
 permissions:
@@ -112,6 +112,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup ha fallado" }
           Get-ChildItem dist\*.exe
 
+      - name: Crear la versión portable (zip)
+        shell: pwsh
+        run: |
+          $ver = python -c "import anonimizador; print(anonimizador.__version__)"
+          $dir = "dist\portable\Anonimizador_Portable_$ver"
+          New-Item -ItemType Directory -Force -Path "dist\portable" | Out-Null
+          Copy-Item dist\Anonimizador $dir -Recurse
+          Copy-Item instalador\portable.txt "$dir\portable.txt"
+          Copy-Item LICENSE "$dir\LICENSE.txt"
+          Copy-Item instalador\CONDICIONES.txt "$dir\AVISO_LEGAL.txt"
+          Copy-Item LICENCIAS_TERCEROS.md "$dir\LICENCIAS_TERCEROS.txt"
+          7z a -tzip -mx=7 "dist\Anonimizador_Portable_$ver.zip" ".\$dir" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el zip portable" }
+          Get-Item "dist\Anonimizador_Portable_$ver.zip"
+
       - name: Subir el instalador sin firmar
         if: env.FIRMAR == 'true'
         id: setup_sin_firmar
@@ -147,7 +162,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: instalador-prueba
-          path: dist/Anonimizador_Setup_*.exe
+          path: |
+            dist/Anonimizador_Setup_*.exe
+            dist/Anonimizador_Portable_*.zip
 
       - name: Adjuntar el instalador a la versión
         if: env.ETIQUETA != 'prueba'
@@ -155,9 +172,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $exe = Get-ChildItem dist\Anonimizador_Setup_*.exe | Select-Object -First 1
-          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($exe.Name)" | Out-File -Encoding ascii "dist\$($exe.Name).sha256"
+          $archivos = @()
+          foreach ($f in @(Get-ChildItem dist\Anonimizador_Setup_*.exe) + @(Get-ChildItem dist\Anonimizador_Portable_*.zip)) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($f.Name)" | Out-File -Encoding ascii "dist\$($f.Name).sha256"
+            $archivos += $f.FullName, "dist\$($f.Name).sha256"
+          }
           gh release view $env:ETIQUETA --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
             $titulo = "Anonimizador $($env:ETIQUETA.TrimStart('v')) (estable)"
@@ -166,4 +186,4 @@ jobs:
             gh release create $env:ETIQUETA --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $titulo --notes-file $notas --latest
             if ($LASTEXITCODE -ne 0) { throw "No se pudo crear la versión" }
           }
-          gh release upload $env:ETIQUETA $exe.FullName "dist\$($exe.Name).sha256" --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload $env:ETIQUETA @archivos --clobber --repo $env:GITHUB_REPOSITORY
