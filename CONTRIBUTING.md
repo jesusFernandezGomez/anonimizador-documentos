@@ -2,7 +2,7 @@
 
 Gracias por querer mejorar el Anonimizador. Esta guía explica cómo preparar el entorno, ejecutar las pruebas y
 compilar el instalador. Para entender cómo funciona el código por dentro, empieza por
-[docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+[docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) y la [documentación de ingeniería](docs/ingenieria/README.md).
 
 *English summary: install Python 3.12, `pip install -r requirements.txt`, download the name model with
 `python instalador/descargar_modelo.py`, run `python -m pytest -q tests`, and start the app with

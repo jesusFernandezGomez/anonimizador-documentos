@@ -56,7 +56,7 @@ Two options are available in the latest [release](../../releases/latest):
 Each file has a `.sha256` checksum. Binaries are not code-signed yet; see the [code signing policy](CODE_SIGNING_POLICY.md) for how to verify them.
 
 ## Development
-How it works inside: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (in Spanish, with an English summary). Setup, tests and builds: [CONTRIBUTING.md](CONTRIBUTING.md).
+How it works inside: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (in Spanish, with an English summary). Setup, tests and builds: [CONTRIBUTING.md](CONTRIBUTING.md). Requirements, design, tests and risks: [engineering docs](docs/ingenieria/README.md).
 
 ```
 pip install -r requirements.txt

@@ -60,7 +60,7 @@ El instalador y el zip los crea GitHub automáticamente al publicar cada versió
 Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.7.1.exe`. Más detalles en `LEEME.txt`.
 
 ## Desarrollo
-Cómo está hecho por dentro: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md). Cómo preparar el entorno, probar y compilar: [CONTRIBUTING.md](CONTRIBUTING.md).
+Cómo está hecho por dentro: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md). Cómo preparar el entorno, probar y compilar: [CONTRIBUTING.md](CONTRIBUTING.md). Requisitos, diseño, pruebas y riesgos: [documentación de ingeniería](docs/ingenieria/README.md).
 
 ```
 pip install -r requirements.txt
