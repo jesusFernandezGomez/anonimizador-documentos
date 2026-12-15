@@ -15,14 +15,17 @@ EXT_IMAGEN = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
 
 
 def _opciones(an):
+    """Opciones de procesado del anonimizador (OCR, imágenes, limpieza). El Restaurador no tiene: se usan valores neutros."""
     return getattr(an, "opciones", None) or {"ocr": False, "imagenes": "no", "capa_ocr": False}
 
 
 def _limpiar(an):
+    """True si hay que eliminar datos ocultos (comentarios, control de cambios, hojas ocultas...)."""
     return _opciones(an).get("limpiar", False)
 
 
 def _modo_imagenes(an):
+    """Qué hacer con las imágenes: «no» (no tocarlas), «auto» (solo las que tienen datos) o «todas»."""
     if "IMAGEN" not in getattr(an, "activas", set()):
         return "no"
     return _opciones(an).get("imagenes", "auto")
@@ -151,6 +154,15 @@ def _no_cruzar_lineas_cortas(h, texto):
 
 
 def anonimizar_pdf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un PDF conservando su maquetación.
+
+    Por cada página: se extrae el texto (con OCR local si la página es escaneada), se detectan los datos y
+    se buscan sus rectángulos en la página. Cada zona se marca como redacción de PyMuPDF, que borra de verdad
+    el texto y los píxeles de debajo pero no las líneas ni los fondos de las tablas. Después se escribe el texto
+    de sustitución con la fuente, el tamaño y el color originales (ver _estilo_original y _marcar). También
+    tapa fotos con caras, firmas e imágenes con datos, vacía los metadatos y, si hubo OCR, añade una capa de
+    texto invisible para que la IA pueda leer las páginas escaneadas.
+    """
     import fitz  # PyMuPDF (usar 1.26.x: la 2.x desplaza el texto al aplicar las redacciones)
     from .imagenes import detectar_caras, huella, idiomas_ocr, ruta_tessdata
 
@@ -328,6 +340,9 @@ def _reemplazar_en_huecos(huecos, an):
 
 
 def _anonimizar_parrafo_xml(p, an: Anonimizador, ns=W_NS):
+    """Anonimiza un párrafo de Word, PowerPoint u OpenDocument juntando el texto de todos sus fragmentos
+    (un mismo nombre puede estar partido en varios w:t por cambios de formato).
+    """
     nodos = list(p.iter(f"{{{ns}}}t"))
     _reemplazar_en_huecos([_Hueco(t, "text") for t in nodos], an)
     if ns == W_NS:
@@ -355,6 +370,7 @@ def _procesar_imagenes_zip(ruta: Path, an, avisos, carpetas=("word/media/", "ppt
 
 
 def _reescribir_zip(ruta: Path, cambios: dict):
+    """Reescribe un archivo zip (docx, pptx, odt...) sustituyendo las partes indicadas en cambios."""
     tmp = ruta.with_suffix(ruta.suffix + ".tmp")
     with zipfile.ZipFile(ruta) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
         for info in zin.infolist():
@@ -366,6 +382,7 @@ def _reescribir_zip(ruta: Path, cambios: dict):
 
 
 def anonimizar_docx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un Word: cuerpo, encabezados, pies, notas al pie, comentarios, propiedades e imágenes."""
     import docx
 
     if _limpiar(an):
@@ -435,6 +452,7 @@ def _limpiar_core_xml(ruta: Path):
 
 
 def anonimizar_pptx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un PowerPoint: diapositivas, notas del orador, propiedades e imágenes."""
     from lxml import etree
     if _limpiar(an):
         from .limpieza import limpiar_pptx
@@ -463,6 +481,7 @@ def anonimizar_pptx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: lis
 
 # ======================================================================= OpenDocument (.odt, .ods, .odp)
 def _huecos_odf(p):
+    """Lista de trozos de texto (.text y .tail) de un párrafo OpenDocument, sin entrar en párrafos anidados."""
     huecos = []
 
     def recorrer(e):
@@ -477,6 +496,7 @@ def _huecos_odf(p):
 
 
 def anonimizar_odf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza documentos de LibreOffice (.odt, .ods, .odp): content.xml, styles.xml, metadatos e imágenes."""
     from lxml import etree
     if _limpiar(an):
         from .limpieza import limpiar_odf
@@ -528,6 +548,9 @@ def _sustituir_conocidos_html(html, an):
 
 
 def _anonimizar_html(html, an):
+    """Anonimiza el cuerpo HTML de un correo conservando las etiquetas: primero los datos ya conocidos
+    (por si el HTML parte un nombre en varios trozos) y luego el texto de cada nodo.
+    """
     import html as html_mod
     html = _sustituir_conocidos_html(html, an)
     partes = re.split(r"(<[^>]+>)", html)
@@ -572,6 +595,9 @@ def _anonimizar_direcciones(valor, an):
 
 
 def _anonimizar_mensaje(msg, an, avisos, nombre):
+    """Anonimiza un correo (email.message): quita cabeceras técnicas con datos, anonimiza remitente,
+    destinatarios y asunto, el cuerpo en texto y HTML, y los adjuntos que sean de un formato admitido.
+    """
     import tempfile
     from email.message import EmailMessage
     for clave in list(msg.keys()):
@@ -629,6 +655,7 @@ def _anonimizar_mensaje(msg, an, avisos, nombre):
 
 
 def anonimizar_eml(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un correo .eml."""
     from email import policy
     from email.parser import BytesParser
     msg = BytesParser(policy=policy.default).parsebytes(ruta_in.read_bytes())
@@ -637,6 +664,7 @@ def anonimizar_eml(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list
 
 
 def _limpio(v):
+    """Texto de una propiedad de .msg sin caracteres nulos ni espacios sobrantes."""
     return str(v).replace("\x00", "").replace("\r", " ").replace("\n", " ").strip() if v else ""
 
 
@@ -675,6 +703,7 @@ def _prop_msg(m, nombre, cabecera=None):
 
 
 def _msg_a_mensaje(m):
+    """Convierte un correo de Outlook (.msg, con extract-msg) en un email.message equivalente, con sus adjuntos."""
     from email.message import EmailMessage
     from email.utils import format_datetime
     e = EmailMessage()
@@ -730,6 +759,7 @@ def msg_a_eml(ruta: Path):
 
 
 def anonimizar_msg(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un correo de Outlook (.msg). El resultado se guarda como .eml, que se abre igual en Outlook."""
     from email import policy
     msg = _anonimizar_mensaje(msg_a_eml(ruta_in), an, avisos, ruta_in.name)
     ruta_out.write_bytes(msg.as_bytes(policy=policy.default))
@@ -765,6 +795,9 @@ CABECERAS = {
 
 
 def _tipo_por_cabecera(valor, activas):
+    """Si el encabezado de una columna indica un dato personal («Nombre», «DNI», «Teléfono»...),
+    devuelve su tipo; así toda la columna se oculta aunque el valor suelto no lo parezca.
+    """
     if not isinstance(valor, str):
         return None
     v = re.sub(r"[^a-z0-9/ ]", " ", _sin_tildes(valor.lower()))
@@ -778,6 +811,9 @@ def _tipo_por_cabecera(valor, activas):
 
 
 def anonimizar_xlsx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un Excel: celdas (por contenido y por el encabezado de la columna), nombres de hoja,
+    comentarios y propiedades. Las fórmulas no se tocan. En .xlsm se conservan las macros.
+    """
     import openpyxl
 
     keep_vba = ruta_in.suffix.lower() == ".xlsm"
@@ -831,6 +867,7 @@ def anonimizar_xlsx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: lis
 
 # ======================================================================= TXT / CSV
 def _leer_texto(ruta: Path):
+    """Lee un archivo de texto probando UTF-8, Windows-1252 y Latin-1. Devuelve (texto, codificación)."""
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
         try:
             return ruta.read_text(encoding=enc), enc
@@ -840,12 +877,14 @@ def _leer_texto(ruta: Path):
 
 
 def anonimizar_txt(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un archivo de texto o Markdown."""
     texto, enc = _leer_texto(ruta_in)
     nuevo, _ = an.anonimizar_texto(texto)
     ruta_out.write_text(nuevo, encoding="utf-8")
 
 
 def anonimizar_csv(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    """Anonimiza un CSV detectando el separador; las columnas con encabezado personal se ocultan enteras."""
     texto, enc = _leer_texto(ruta_in)
     try:
         dialecto = csv.Sniffer().sniff(texto[:5000], delimiters=",;\t|")
@@ -903,7 +942,17 @@ def anonimizar_archivo(ruta: Path, carpeta_salida: Path, an: Anonimizador, sufij
     salida = carpeta_salida / f"{base}{sufijo}{'.eml' if ext == '.msg' else ext}"
     avisos = []
     an.archivo_actual = ruta.name
-    PROCESADORES[ext](ruta, salida, an, avisos)
+    try:
+        PROCESADORES[ext](ruta, salida, an, avisos)
+    except BaseException:
+        # Un archivo a medio hacer puede tener datos sin ocultar (en Word, por ejemplo, se empieza copiando el
+        # original para limpiarlo): si algo falla no se deja nada, ni en la carpeta de destino ni en la temporal.
+        for resto in (salida, salida.with_suffix(salida.suffix + ".tmp")):
+            try:
+                resto.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
     return salida, avisos
 
 

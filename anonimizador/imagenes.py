@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 def ruta_tessdata():
+    """Carpeta con los idiomas de Tesseract (OCR) incluidos en el programa, o None si no están."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     for c in (base / "tessdata", Path(__file__).resolve().parent.parent / "tessdata"):
         if (c / "spa.traineddata").exists():
@@ -17,6 +18,7 @@ def ruta_tessdata():
 
 
 def idiomas_ocr():
+    """Idiomas de OCR disponibles, en el formato de Tesseract («spa+cat+eng»)."""
     td = ruta_tessdata()
     if not td:
         return None
@@ -24,6 +26,7 @@ def idiomas_ocr():
 
 
 def huella(datos: bytes) -> str:
+    """Huella SHA-256 corta de una imagen, para reconocerla si aparece varias veces."""
     return hashlib.sha1(datos).hexdigest()[:16]
 
 
@@ -51,6 +54,7 @@ _CASCADAS = None
 
 
 def _cascadas():
+    """Clasificadores de caras de OpenCV (frontal y perfil), cargados una sola vez."""
     global _CASCADAS
     if _CASCADAS is None:
         try:
@@ -79,6 +83,7 @@ def detectar_caras(gris):
 
 
 def _a_gris(datos: bytes):
+    """Abre una imagen (con transparencia sobre fondo blanco) y devuelve (imagen, gris, HSV) como arrays."""
     import numpy as np
     from PIL import Image
     img = Image.open(io.BytesIO(datos))

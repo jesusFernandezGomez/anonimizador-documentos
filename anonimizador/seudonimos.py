@@ -28,6 +28,7 @@ _MASCULINOS_CON_A = set("borja luca joshua jonatan".split())
 
 
 def _es_apellido(palabra):
+    """True si la palabra está en la lista de apellidos y no en la de nombres."""
     from .nombres import APELLIDOS as APELLIDOS_REALES, NOMBRES as NOMBRES_REALES
     p = _ascii(palabra).lower().strip(".,")
     return (p in {_ascii(a).lower() for a in APELLIDOS} or p in APELLIDOS_REALES) and p not in NOMBRES_REALES
@@ -53,6 +54,7 @@ _MESES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 
 
 
 def _ascii(s):
+    """Quita tildes y signos para usar el texto en un correo inventado."""
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
 
 
@@ -77,6 +79,10 @@ def _digitos_como(original, digitos):
 
 
 class GeneradorSeudonimos:
+    """Fabrica seudónimos realistas sin repetir ninguno y sin coincidir con datos reales.
+
+    Con una semilla fija (semilla=...) genera siempre los mismos valores, útil en las pruebas.
+    """
     def __init__(self, semilla=None):
         self.rnd = random.Random(semilla)
         self.usados = set()          # seudónimos ya dados (en minúsculas)
@@ -84,10 +90,12 @@ class GeneradorSeudonimos:
         self._n = {}
 
     def _num(self, tipo):
+        """Contador por tipo, para numerar valores que deben ser distintos."""
         self._n[tipo] = self._n.get(tipo, 0) + 1
         return self._n[tipo]
 
     def _unico(self, fabricar, intentos=200):
+        """Llama a fabricar() hasta obtener un valor no usado ni real; None si no lo consigue."""
         for _ in range(intentos):
             v = fabricar()
             k = v.lower()
@@ -98,6 +106,9 @@ class GeneradorSeudonimos:
 
     # ------------------------------------------------------------------ tipos
     def persona(self, original):
+        """Nombre inventado del mismo género y con el mismo número de palabras que el original
+        («Dña. María Pérez» -> «Lucía Romero»). Si es una sola palabra con pinta de apellido, otro apellido.
+        """
         palabras = [p for p in re.split(r"\s+", original.strip()) if p]
         n = len(palabras)
 
@@ -120,6 +131,7 @@ class GeneradorSeudonimos:
         return _como(original, v) if v else None
 
     def dni(self, original):
+        """DNI o NIE inventado, con letra de control válida y el mismo separador antes de la letra que el original."""
         t = original.strip().upper()
         nie = t[:1] in "XYZ"
 
@@ -140,6 +152,7 @@ class GeneradorSeudonimos:
         return v
 
     def email(self, original):
+        """Correo inventado en el dominio reservado example.com."""
         def fab():
             nombre = _ascii(self.rnd.choice(NOMBRES)).lower()
             ap = _ascii(self.rnd.choice(APELLIDOS)).lower()
@@ -147,6 +160,7 @@ class GeneradorSeudonimos:
         return self._unico(fab)
 
     def telefono(self, original):
+        """Teléfono inventado con el mismo prefijo internacional, el mismo primer dígito (móvil o fijo) y el mismo formato."""
         digitos = re.sub(r"\D", "", original)
         prefijo = ""
         if original.strip().startswith("+") or digitos.startswith("0034"):
@@ -160,6 +174,7 @@ class GeneradorSeudonimos:
         return self._unico(fab)
 
     def iban(self, original):
+        """IBAN inventado del mismo país, con dígitos de control válidos y un código de banco inexistente (9999)."""
         t = re.sub(r"\s", "", original.upper())
         pais = t[:2] if t[:2].isalpha() else "ES"
         largo = max(len(t) - 4, 20)
@@ -173,6 +188,7 @@ class GeneradorSeudonimos:
         return self._unico(fab)
 
     def tarjeta(self, original):
+        """Número de tarjeta de pruebas que pasa el algoritmo de Luhn."""
         digitos = re.sub(r"\D", "", original)
         largo = len(digitos) if 13 <= len(digitos) <= 19 else 16
 
@@ -182,6 +198,7 @@ class GeneradorSeudonimos:
         return self._unico(fab)
 
     def nss(self, original):
+        """Número de la Seguridad Social inventado con dígitos de control válidos."""
         def fab():
             prov = self.rnd.randint(1, 52)
             num = self.rnd.randint(1000000, 99999999)
@@ -190,14 +207,17 @@ class GeneradorSeudonimos:
         return self._unico(fab)
 
     def direccion(self, original):
+        """Dirección postal inventada."""
         def fab():
             return f"{self.rnd.choice(_CALLES)} {self.rnd.choice(APELLIDOS)} {self.rnd.randint(1, 120)}"
         return self._unico(fab)
 
     def cp(self, original):
+        """Código postal inventado."""
         return self._unico(lambda: f"{self.rnd.randint(1, 52):02d}{self.rnd.randint(0, 999):03d}")
 
     def matricula(self, original):
+        """Matrícula española inventada (4 cifras y 3 consonantes)."""
         def fab():
             letras = "".join(self.rnd.choice(_CONSONANTES) for _ in range(3))
             sep = " " if " " in original else ("-" if "-" in original else "")
@@ -205,11 +225,13 @@ class GeneradorSeudonimos:
         return self._unico(fab)
 
     def ip(self, original):
+        """Dirección IP de documentación (192.0.2.x o 2001:db8::), que no pertenece a nadie."""
         if ":" in original:
             return self._unico(lambda: f"2001:db8::{self.rnd.randint(1, 65535):x}")
         return self._unico(lambda: f"192.0.2.{self.rnd.randint(1, 254)}")
 
     def pasaporte(self, original):
+        """Número de pasaporte inventado."""
         return self._unico(lambda: "".join(self.rnd.choice("ABCDEFGHJKLMNPRSTUVWXYZ") for _ in range(3))
                            + f"{self.rnd.randint(0, 999999):06d}")
 
@@ -251,6 +273,7 @@ class GeneradorSeudonimos:
 
 
 def _luhn(base):
+    """Dígito de control de Luhn para una base numérica."""
     total = 0
     for i, c in enumerate(reversed(base)):
         d = int(c)

@@ -67,12 +67,35 @@ COLOR_EXT = {".pdf": "#dc2626", ".docx": "#2563eb", ".xlsx": "#16a34a", ".xlsm":
              ".ods": "#059669", ".odp": "#c2410c", ".eml": "#7c3aed", ".msg": "#7c3aed"}
 
 
+PREFIJO_TEMPORAL = "anonimizador_"
+
+
+def limpiar_temporales_antiguos(horas=12):
+    """Borra carpetas temporales del programa que quedaron de sesiones anteriores (si se cerró de golpe o
+    se apagó el PC, no llegó a borrarlas). Solo las de más de unas horas, para no tocar las de otra ventana
+    del programa que esté abierta a la vez."""
+    import time
+    limite = time.time() - horas * 3600
+    try:
+        for carpeta in Path(tempfile.gettempdir()).glob(PREFIJO_TEMPORAL + "*"):
+            try:
+                if carpeta.is_dir() and not carpeta.name.startswith(PREFIJO_TEMPORAL + "autotest") \
+                        and carpeta.stat().st_mtime < limite:
+                    shutil.rmtree(carpeta, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def recurso(nombre):
+    """Ruta de un archivo que viaja con el programa (icono, modelos...), dentro o fuera del ejecutable."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     return base / nombre
 
 
 def cargar_config():
+    """Lee config.json (ajustes del usuario). Si no existe o está dañado, devuelve {}."""
     try:
         return json.loads(CONFIG.read_text(encoding="utf-8"))
     except Exception:
@@ -88,10 +111,12 @@ TODOS_TIPOS = _("Todos los tipos")
 
 
 def nombre_categoria(clave):
+    """Nombre de una categoría de dato en el idioma de la interfaz."""
     return _(CATEGORIAS[clave][1])
 
 
 def guardar_config(cfg):
+    """Guarda los ajustes en config.json. Un fallo al escribir no debe cerrar el programa."""
     try:
         DATOS.mkdir(parents=True, exist_ok=True)
         CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -111,6 +136,7 @@ def reiniciar():
 
 
 def registrar_error():
+    """Añade el error actual (con su traza) a anonimizador.log, en la carpeta de datos."""
     try:
         DATOS.mkdir(parents=True, exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as f:
@@ -133,6 +159,7 @@ def guardar_clave(correspondencias, archivos):
 
 
 def abrir(ruta):
+    """Abre un archivo o carpeta con el programa predeterminado del sistema."""
     ruta = str(ruta)
     if sys.platform.startswith("win"):
         os.startfile(ruta)  # noqa
@@ -143,6 +170,7 @@ def abrir(ruta):
 
 
 def tam_legible(n):
+    """Tamaño en bytes a texto legible («1.4 MB»)."""
     for u in ("B", "KB", "MB", "GB"):
         if n < 1024:
             return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
@@ -151,15 +179,18 @@ def tam_legible(n):
 
 
 def fuente(tam=13, peso="normal"):
+    """Fuente de la interfaz (Segoe UI) con el tamaño y el grosor pedidos."""
     return ctk.CTkFont(family="Segoe UI", size=tam, weight=peso)
 
 
 def boton_secundario(master, **kw):
+    """Botón sin relleno, con borde, para acciones secundarias."""
     return ctk.CTkButton(master, fg_color="transparent", border_width=1, border_color=BORDE,
                          text_color=TEXTO, hover_color=BORDE, **kw)
 
 
 class Tarjeta(ctk.CTkFrame):
+    """Marco blanco con borde redondeado y título opcional, el bloque básico de la ventana."""
     def __init__(self, master, titulo=None, **kw):
         super().__init__(master, fg_color=TARJETA, corner_radius=12, border_width=1, border_color=BORDE, **kw)
         if titulo:
@@ -167,6 +198,17 @@ class Tarjeta(ctk.CTkFrame):
 
 
 class App:
+    """Ventana principal del programa.
+
+    Tiene tres pestañas: «Documentos» (paso 1 elegir archivos y ajustes, paso 2 revisar lo detectado,
+    paso 3 resultado), «Texto rápido» y «Restaurar». El trabajo pesado (análisis, guardado, vista previa, carga
+    de la IA, búsqueda de versiones) se hace en hilos aparte que dejan sus resultados en self.cola; la ventana
+    los recoge cada 120 ms en _revisar_cola, porque tkinter solo se puede tocar desde el hilo principal.
+
+    El flujo de documentos se hace en dos pasadas con el mismo Anonimizador: «analisis» procesa los archivos
+    en una carpeta temporal para llenar la tabla de revisión, y «guardar» los vuelve a procesar con lo que el
+    usuario dejó marcado y los escribe en su carpeta de destino.
+    """
     def __init__(self):
         self.cfg = cargar_config()
         ctk.set_appearance_mode(self.cfg.get("tema", "System"))
@@ -225,12 +267,14 @@ class App:
         self.root.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.root.after(120, self._revisar_cola)
         threading.Thread(target=lambda: self.cola.put(("ia", crear_detector_nombres())), daemon=True).start()
+        threading.Thread(target=limpiar_temporales_antiguos, daemon=True).start()
         if not self.cfg.get("bienvenida_vista"):
             self.root.after(600, self.bienvenida)
         self.root.after(3000, self._arranque_actualizaciones)
 
     # ================================================================ estructura
     def _cabecera(self):
+        """Logotipo, título, menús de idioma y tema, y botones de ayuda y «Acerca de»."""
         cab = ctk.CTkFrame(self.root, fg_color="transparent")
         cab.pack(fill="x", padx=24, pady=(16, 4))
         try:
@@ -254,6 +298,7 @@ class App:
         textos.pack(side="left", fill="x", expand=True)  # al final, para que los menús de la derecha no se encojan
 
     def _barra_estado(self):
+        """Barra inferior: mensaje de estado, barra de progreso y estado de la IA de nombres."""
         barra = ctk.CTkFrame(self.root, fg_color="transparent", height=28)
         barra.pack(fill="x", padx=24, pady=(0, 10))
         self.lbl_estado = ctk.CTkLabel(barra, text=_('Listo'), font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
@@ -264,11 +309,13 @@ class App:
         self.barra.set(0)
 
     def mostrar(self, paso):
+        """Muestra el paso 1, 2 o 3 de la pestaña «Documentos»."""
         for p in (self.p1, self.p2, self.p3):
             p.pack_forget()
         {1: self.p1, 2: self.p2, 3: self.p3}[paso].pack(fill="both", expand=True)
 
     def estado(self, texto, progreso=None):
+        """Cambia el mensaje de la barra de estado y, si se indica, el progreso (0 a 1)."""
         self.lbl_estado.configure(text=texto)
         if progreso is None:
             self.barra.pack_forget()
@@ -278,6 +325,7 @@ class App:
 
     # ================================================================ paso 1
     def _paso1(self):
+        """Paso 1: zona para soltar archivos, lista de archivos, carpeta de destino y todos los ajustes."""
         self.p1 = ctk.CTkFrame(self.contenedor, fg_color="transparent")
         self.p1.grid_columnconfigure(0, weight=1, uniform="c")
         self.p1.grid_columnconfigure(1, weight=1, uniform="c")
@@ -411,6 +459,7 @@ class App:
                      text_color=TEXTO_SUAVE).pack(side="right", padx=14)
 
     def _fila_archivo(self, ruta: Path, contenedor=None, boton=True):
+        """Una fila de la lista de archivos (tipo, nombre, tamaño y botón para quitar o abrir)."""
         fila = ctk.CTkFrame(contenedor or self.lista, fg_color=("#f8fafc", "#273244"), corner_radius=8)
         fila.pack(fill="x", pady=3, padx=4)
         ext = ruta.suffix.lower()
@@ -429,15 +478,18 @@ class App:
         ctk.CTkLabel(fila, text=tam, font=fuente(11), text_color=TEXTO_SUAVE).pack(side="right", padx=8)
 
     def _actualizar_num(self):
+        """Actualiza el texto con el número de archivos de la lista."""
         n = len(self.archivos)
         self.lbl_num.configure(text=_('Todavía no has añadido archivos') if n == 0 else
                                _('{0} archivo{1} en la lista').format(n, 's' if n != 1 else ''))
 
     def _actualizar_salida(self):
+        """Muestra la carpeta de destino elegida."""
         self.lbl_salida.configure(text=self.carpeta_salida or _("carpeta «Anonimizados» junto a cada archivo"))
 
     # ================================================================ paso 2
     def _paso2(self):
+        """Paso 2: tabla de revisión con filtros, búsqueda, añadir datos a mano y las listas recordadas."""
         self.p2 = ctk.CTkFrame(self.contenedor, fg_color="transparent")
         t = Tarjeta(self.p2)
         t.pack(fill="both", expand=True)
@@ -507,6 +559,7 @@ class App:
         self.btn_guardar.pack(side="right")
 
     def _estilo_tabla(self):
+        """Colores de la tabla de revisión según el tema claro u oscuro."""
         oscuro = ctk.get_appearance_mode() == "Dark"
         st = ttk.Style()
         try:
@@ -524,6 +577,7 @@ class App:
 
     # ================================================================ paso 3
     def _paso3(self):
+        """Paso 3: resultado, aviso de la comprobación final y botones para copiar, comparar y abrir."""
         self.p3 = ctk.CTkFrame(self.contenedor, fg_color="transparent")
         t = Tarjeta(self.p3)
         t.pack(fill="both", expand=True)
@@ -675,11 +729,15 @@ class App:
             self._mostrar_previa(indice, original, anon)
             return
 
+        if self.temporal is None:  # así también se borra al cerrar
+            self.temporal = Path(tempfile.mkdtemp(prefix=PREFIJO_TEMPORAL))
+        temporal = self.temporal
+
         def trabajo():
             try:
                 an = copy.copy(self.an)
                 an.estadisticas, an.ocurrencias, an.archivos_de, an.avisos_info = {}, {}, {}, []
-                destino = (self.temporal or Path(tempfile.mkdtemp(prefix="anonimizador_"))) / "previa" / str(indice)
+                destino = temporal / "previa" / str(indice)
                 salida, _avisos = anonimizar_archivo(original, destino, an)
                 self.cola.put(("previa", (indice, original, salida)))
             except Exception as e:
@@ -688,6 +746,7 @@ class App:
         threading.Thread(target=trabajo, daemon=True).start()
 
     def _mostrar_previa(self, indice, original, anon):
+        """Muestra en la ventana de vista previa el archivo ya procesado (o el error)."""
         pv = getattr(self, "previa", None)
         if not pv or not pv["ventana"].winfo_exists() or pv.get("indice") != indice:
             return
@@ -775,6 +834,7 @@ class App:
             self._dibujar_pdf()
 
     def _dibujar_pdf(self, conservar_posicion=False):
+        """Dibuja la página actual del original y del anonimizado, una al lado de otra."""
         import fitz
         from PIL import Image, ImageTk
         pv = self.previa
@@ -811,6 +871,7 @@ class App:
                 c.xview_moveto(0)
 
     def _dibujar_texto(self):
+        """Vista previa como texto para formatos que no son PDF, con los datos resaltados."""
         pv = self.previa
         pv["modo"], pv["lienzos"] = "texto", []
         original, anon = pv["actual"]
@@ -851,6 +912,7 @@ class App:
 
     # ================================================================ texto rápido
     def _pestana_texto(self):
+        """Pestaña «Texto rápido»: anonimizar texto pegado sin crear archivos."""
         t = Tarjeta(self.tab_texto)
         t.pack(fill="both", expand=True)
         ctk.CTkLabel(t, text=_('Anonimiza un texto y pégalo directamente en el chat de la IA'), font=fuente(16, "bold")
@@ -880,6 +942,7 @@ class App:
         self.lbl_rapido.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
     def anonimizar_texto_rapido(self):
+        """Anonimiza el texto de la pestaña «Texto rápido» y guarda su clave para poder restaurarlo."""
         texto = self.txt_rapido_in.get("1.0", "end-1c")
         if not texto.strip():
             return
@@ -963,6 +1026,7 @@ class App:
 
     # ================================================================ restaurar
     def _pestana_restaurar(self):
+        """Pestaña «Restaurar»: devolver los datos reales a la respuesta de la IA o a un archivo."""
         t = Tarjeta(self.tab_rest)
         t.pack(fill="both", expand=True)
         ctk.CTkLabel(t, text=_('Devuelve los datos reales a la respuesta de la IA'), font=fuente(16, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
@@ -998,15 +1062,18 @@ class App:
 
     # ================================================================ acciones paso 1
     def _soltar(self, evento):
+        """Recibe los archivos soltados sobre la zona de arrastre."""
         self.agregar(self.root.tk.splitlist(evento.data))
 
     def elegir_archivos(self):
+        """Abre el diálogo para elegir documentos."""
         rutas = filedialog.askopenfilenames(
             title=_("Elige los documentos"),
             filetypes=[(_("Documentos"), " ".join("*" + e for e in FORMATOS)), (_("Todos los archivos"), "*.*")])
         self.agregar(rutas)
 
     def agregar(self, rutas):
+        """Añade archivos (o todo lo admitido dentro de carpetas) a la lista, sin repetirlos."""
         ignorados = 0
         for r in rutas:
             p = Path(r)
@@ -1025,18 +1092,21 @@ class App:
             self.estado(_('Se han ignorado {0} archivo(s) con formato no admitido.').format(ignorados))
 
     def quitar(self, ruta, fila):
+        """Quita un archivo de la lista."""
         if ruta in self.archivos:
             self.archivos.remove(ruta)
         fila.destroy()
         self._actualizar_num()
 
     def vaciar(self):
+        """Vacía la lista de archivos."""
         self.archivos.clear()
         for w in self.lista.winfo_children():
             w.destroy()
         self._actualizar_num()
 
     def elegir_salida(self):
+        """Elige la carpeta de destino (vacía = carpeta «Anonimizados» junto a cada archivo)."""
         r = filedialog.askdirectory(title=_("Carpeta donde guardar los documentos anonimizados"))
         self.carpeta_salida = r or ""
         self._actualizar_salida()
@@ -1073,6 +1143,7 @@ class App:
         return [x.strip() for x in bruto.split(",") if x.strip()]
 
     def _guardar_preferencias(self):
+        """Guarda en config.json los ajustes de la ventana."""
         self.cfg.update({
             "categorias": {k: v.get() for k, v in self.vars.items()},
             "personalizadas": self.txt_pers.get("1.0", "end").strip(),
@@ -1090,15 +1161,18 @@ class App:
         guardar_config(self.cfg)
 
     def _modo_img(self):
+        """Modo de imágenes elegido como valor interno («auto», «todas» o «no»)."""
         return next((k for k, v in IMAGENES.items() if v == self.img_modo.get()), "auto")
 
     def aplicar_perfil(self, nombre):
+        """Marca las categorías del perfil elegido (General, Sanitario, Legal o RR. HH.)."""
         nombre = next((k for k, v in PERFIL_ETQ.items() if v == nombre), nombre)
         if nombre in PERFILES:
             for k, v in self.vars.items():
                 v.set(k in PERFILES[nombre])
 
     def _nuevo_anonimizador(self):
+        """Crea un Anonimizador con los ajustes actuales de la ventana."""
         activas = {k for k, v in self.vars.items() if v.get()}
         ia = self.ia if (self.var_ia.get() and self.ia is not None and self.ia.disponible) else None
         an = Anonimizador(activas, self._personalizadas(), self._lista_nunca(), modo=self.cfg["modo"], ia=ia)
@@ -1107,10 +1181,14 @@ class App:
         return an
 
     def _ocupado(self, si):
+        """Desactiva los botones principales mientras se trabaja en segundo plano."""
         for b in (self.btn_analizar, self.btn_guardar):
             b.configure(state="disabled" if si else "normal")
 
     def analizar(self, conservar_marcas=False):
+        """Empieza la primera pasada (análisis) en segundo plano. Con conservar_marcas se mantienen
+        las filas que el usuario ya había desmarcado.
+        """
         if not self.archivos:
             self.elegir_archivos()
             if not self.archivos:
@@ -1125,12 +1203,16 @@ class App:
         self.an = self._nuevo_anonimizador()
         self.an.cache_imagenes = cache
         self._limpiar_temporal()
-        self.temporal = Path(tempfile.mkdtemp(prefix="anonimizador_"))
+        self.temporal = Path(tempfile.mkdtemp(prefix=PREFIJO_TEMPORAL))
         self._ocupado(True)
         threading.Thread(target=self._trabajo, args=("analisis", list(self.archivos), anteriores), daemon=True).start()
 
     # ================================================================ trabajo en segundo plano
     def _trabajo(self, fase, archivos, extra=None):
+        """Procesa los archivos en un hilo aparte. fase es «analisis» (a una carpeta temporal, para la
+        revisión) o «guardar» (a la carpeta de destino, con clave, comprobación final e informe).
+        El resultado se envía a la ventana por self.cola.
+        """
         an = self.an
         an.reiniciar_estadisticas()
         an.avisos_info = []
@@ -1188,6 +1270,7 @@ class App:
         self.cola.put((fase, (salidas, avisos, clave)))
 
     def _revisar_cola(self):
+        """Recoge los mensajes de los hilos de trabajo y actualiza la ventana. Se repite cada 120 ms."""
         try:
             while True:
                 tipo, dato = self.cola.get_nowait()
@@ -1215,6 +1298,7 @@ class App:
 
     # ================================================================ revisión
     def _fin_analisis(self, salidas, avisos, _clave):
+        """Al terminar el análisis, llena la tabla de revisión y pasa al paso 2."""
         self._ocupado(False)
         self.estado(_('Análisis terminado'))
         self.avisos_analisis = avisos
@@ -1231,6 +1315,7 @@ class App:
         self.mostrar(2)
 
     def _rellenar_tabla(self):
+        """Rellena la tabla de revisión aplicando la búsqueda y el filtro por tipo."""
         self.tabla.delete(*self.tabla.get_children())
         buscar = self.ent_buscar.get().strip().lower()
         filtro = self.filtro_tipo.get()
@@ -1259,6 +1344,7 @@ class App:
         self.lbl_resumen.configure(text=_('Se han encontrado {0} datos distintos en {1} archivo{2}. Se ocultarán {3}. Desmarca lo que no sea un dato personal.').format(total, n_arch, 's' if n_arch != 1 else '', marcados))
 
     def _alternar(self, etq):
+        """Marca o desmarca un dato de la tabla."""
         self.marcados[etq] = not self.marcados.get(etq, True)
         self._rellenar_tabla()
         if self.tabla.exists(etq):
@@ -1266,6 +1352,7 @@ class App:
             self.tabla.see(etq)
 
     def _clic_tabla(self, evento):
+        """Un clic en una fila la marca o desmarca (salvo con Ctrl o Mayús, que seleccionan)."""
         if self.tabla.identify_region(evento.x, evento.y) != "cell":
             return
         if evento.state & 0x0005:   # Ctrl o Mayús: seleccionar varias filas sin cambiar marcas
@@ -1276,11 +1363,13 @@ class App:
             return "break"
 
     def _espacio_tabla(self, _evento):
+        """La barra espaciadora marca o desmarca la fila seleccionada."""
         sel = self.tabla.selection()
         if sel:
             self._alternar(sel[0])
 
     def _menu_tabla(self, evento):
+        """Menú del clic derecho en la tabla de revisión."""
         fila = self.tabla.identify_row(evento.y)
         if not fila:
             return
@@ -1301,6 +1390,7 @@ class App:
         return "break"
 
     def _marcar_seleccion(self, valor):
+        """Marca o desmarca todas las filas seleccionadas."""
         sel = self.tabla.selection()
         for etq in sel:
             self.marcados[etq] = valor
@@ -1308,6 +1398,7 @@ class App:
         self.tabla.selection_set([e for e in sel if self.tabla.exists(e)])
 
     def _recordar_seleccion(self, ocultar):
+        """Añade los datos seleccionados a «Ocultar siempre» u «No ocultar nunca»."""
         sel = list(self.tabla.selection())
         if not sel:
             self.estado(_('Selecciona antes una o varias filas de la tabla.'))
@@ -1330,15 +1421,18 @@ class App:
         self.an.personalizadas = self._personalizadas()
 
     def _marcar_todo(self, valor):
+        """Marca o desmarca todas las filas visibles."""
         for etq in self.tabla.get_children():
             self.marcados[etq] = valor
         self._rellenar_tabla()
 
     def _aplicar_marcas(self):
+        """Pasa las marcas de la tabla al Anonimizador (los desmarcados se excluyen)."""
         for etq, ok in self.marcados.items():
             (self.an.incluir if ok else self.an.excluir)(etq)
 
     def anadir_dato(self):
+        """Añade a mano un dato que la detección no encontró y vuelve a analizar."""
         dato = self.ent_anadir.get().strip()
         if len(dato) < 2:
             return
@@ -1350,16 +1444,19 @@ class App:
         self.analizar(conservar_marcas=True)
 
     def volver(self):
+        """Vuelve al paso 1."""
         self.mostrar(1)
         self.estado(_('Listo'))
 
     def guardar(self):
+        """Empieza la segunda pasada (guardar) con lo que quedó marcado."""
         self._reguardando = False
         self._aplicar_marcas()
         self._ocupado(True)
         threading.Thread(target=self._trabajo, args=("guardar", list(self.archivos)), daemon=True).start()
 
     def _fin_guardar(self, salidas, avisos, clave):
+        """Al terminar de guardar, muestra el resultado, la comprobación final y la clave."""
         self._ocupado(False)
         self._limpiar_temporal()
         self.estado(_('Documentos guardados'))
@@ -1385,6 +1482,7 @@ class App:
 
     # ================================================================ comprobación final
     def _mostrar_comprobacion(self):
+        """Muestra el resultado de la comprobación final y, si algo sigue a la vista, la lista para ocultarlo."""
         m = self.marco_comprob
         for w in m.winfo_children():
             w.destroy()
@@ -1425,6 +1523,7 @@ class App:
                       ).pack(anchor="w", padx=12, pady=(6, 10))
 
     def ocultar_sospechas(self):
+        """Oculta también lo que encontró la comprobación final y vuelve a guardar."""
         sosp = getattr(self, "sospechas", [])[:len(getattr(self, "vars_sosp", []))]
         elegidos = [s_ for s_, v in zip(sosp, self.vars_sosp) if v.get()]
         if not elegidos or not self.an:
@@ -1438,6 +1537,7 @@ class App:
         threading.Thread(target=self._trabajo, args=("guardar", list(self.archivos)), daemon=True).start()
 
     def copiar_para_ia(self):
+        """Copia al portapapeles el texto de los documentos anonimizados, listo para pegar en la IA."""
         partes = []
         for s_ in self.salidas:
             try:
@@ -1451,6 +1551,7 @@ class App:
             f"{len(texto):,}".replace(",", "." if i18n.actual() == "es" else ",")))
 
     def _accion_principal(self):
+        """Ctrl+Intro: ejecuta la acción principal de la pestaña o el paso visible."""
         pestana = self.tabs.get()
         if pestana == _("  Texto rápido  "):
             self.anonimizar_texto_rapido()
@@ -1462,6 +1563,7 @@ class App:
             self.analizar()
 
     def _mostrar_contexto(self, _evento=None):
+        """Muestra debajo de la tabla la frase donde aparece el dato seleccionado."""
         sel = self.tabla.selection()
         if not sel or not self.an:
             return
@@ -1469,6 +1571,7 @@ class App:
         self.lbl_contexto.configure(text=_('Dónde aparece:  {0}').format(ctx))
 
     def nuevo(self):
+        """Empieza de nuevo con otros archivos."""
         self.vaciar()
         self.an = None
         self.mostrar(1)
@@ -1477,12 +1580,14 @@ class App:
     # ================================================================ restaurar
     # ---- claves
     def _registrar_clave(self, clave):
+        """Recuerda la última clave creada y la elige en la pestaña «Restaurar»."""
         self.cfg["ultima_clave"] = str(clave)
         guardar_config(self.cfg)
         self.var_clave_rest.set(str(clave))
         self._refrescar_claves()
 
     def _refrescar_claves(self):
+        """Lista las claves guardadas (las 30 más recientes) en el menú de «Restaurar»."""
         self.mapa_claves = {}
         for ruta in sorted(CLAVES.glob("*.json"), reverse=True)[:30] if CLAVES.exists() else []:
             try:
@@ -1504,16 +1609,19 @@ class App:
             self.var_clave_rest.set(self.mapa_claves[elegido])
 
     def _elegir_clave_menu(self, valor):
+        """Elige una clave del menú de «Restaurar»."""
         if valor in self.mapa_claves:
             self.var_clave_rest.set(self.mapa_claves[valor])
 
     def elegir_clave(self):
+        """Elige un archivo de clave guardado en otro sitio."""
         r = filedialog.askopenfilename(title=_("Elige el archivo de clave"), filetypes=[(_("Clave"), "*.json")])
         if r:
             self.var_clave_rest.set(r)
             self._refrescar_claves()
 
     def _originales(self):
+        """Lee la clave elegida: {texto del documento anonimizado: dato real}. None si no se puede."""
         try:
             datos = json.loads(Path(self.var_clave_rest.get()).read_text(encoding="utf-8"))
             return datos.get("correspondencias", datos)
@@ -1522,6 +1630,7 @@ class App:
             return None
 
     def restaurar_archivos(self):
+        """Restaura archivos devueltos por la IA (Word, Excel, PDF...) con la clave elegida."""
         originales = self._originales()
         if originales is None:
             return
@@ -1544,6 +1653,7 @@ class App:
                 abrir(hechos[0])
 
     def restaurar(self):
+        """Restaura el texto pegado en la pestaña «Restaurar»."""
         originales = self._originales()
         if originales is None:
             return
@@ -1552,18 +1662,21 @@ class App:
         self.txt_out.insert("1.0", texto)
 
     def pegar(self):
+        """Pega el portapapeles en el cuadro de la respuesta de la IA."""
         try:
             self.txt_in.insert("end", self.root.clipboard_get())
         except tk.TclError:
             pass
 
     def copiar(self):
+        """Copia el texto restaurado al portapapeles."""
         self.root.clipboard_clear()
         self.root.clipboard_append(self.txt_out.get("1.0", "end-1c"))
         self.estado(_('Resultado copiado al portapapeles'))
 
     # ================================================================ varios
     def cambiar_tema(self, valor):
+        """Cambia entre tema del sistema, claro u oscuro y lo guarda."""
         modo = next((k for k, v in TEMAS.items() if v == valor), "System")
         ctk.set_appearance_mode(modo)
         self.cfg["tema"] = modo
@@ -1571,6 +1684,7 @@ class App:
         self._estilo_tabla()
 
     def cambiar_idioma(self, valor):
+        """Guarda el idioma elegido y ofrece reiniciar el programa para aplicarlo."""
         codigo = next((k for k, v in i18n.IDIOMAS.items() if v == valor), "es")
         if codigo == i18n.actual():
             return
@@ -1581,6 +1695,7 @@ class App:
             reiniciar()
 
     def acerca_de(self):
+        """Ventana «Acerca de»: versión, privacidad, licencia y ajuste de búsqueda de versiones."""
         v = ctk.CTkToplevel(self.root)
         v.title(_('Acerca de {0}').format(APP))
         self.root.update_idletasks()
@@ -1689,6 +1804,7 @@ class App:
         self.temporal = None
 
     def cerrar(self):
+        """Guarda los ajustes, borra la carpeta temporal y cierra la ventana."""
         try:
             self._guardar_preferencias()
         except Exception:
@@ -1697,10 +1813,14 @@ class App:
         self.root.destroy()
 
     def ejecutar(self):
+        """Bucle principal de la ventana."""
         self.root.mainloop()
 
 
 def main():
+    """Punto de entrada. Opciones: --autotest [carpeta] (prueba completa), --version, o rutas de archivos
+    que se añaden a la lista al abrir (así funciona «Enviar a > Anonimizador»).
+    """
     if "--autotest" in sys.argv:
         from .autotest import ejecutar
         i = sys.argv.index("--autotest")

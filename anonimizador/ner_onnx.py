@@ -27,6 +27,12 @@ def carpeta_modelo():
 
 
 class NerOnnx:
+    """Reconocedor de entidades RoBERTa-BNE ejecutado con ONNX Runtime (sin PyTorch).
+
+    El modelo admite como mucho 512 tokens, así que los textos largos se procesan en ventanas de 510 tokens
+    que avanzan de 400 en 400; en la zona solapada se queda la predicción del centro de la ventana, que tiene
+    más contexto. Las etiquetas son BIOES (B-PER, I-PER, E-PER, S-PER...); solo interesan las de persona.
+    """
     MAX_TOKENS = 510
     PASO = 400
 
@@ -47,6 +53,7 @@ class NerOnnx:
         self.entradas = {i.name for i in self.sesion.get_inputs()}
 
     def _predecir(self, ids):
+        """Ejecuta el modelo sobre una lista de ids de tokens y devuelve la etiqueta más probable de cada uno."""
         import numpy as np
         x = np.array([ids], dtype=np.int64)
         feed = {"input_ids": x, "attention_mask": np.ones_like(x)}
@@ -64,6 +71,7 @@ class NerOnnx:
         return res
 
     def _personas_bloque(self, texto, desplazamiento):
+        """Personas de una sola línea: tokeniza, predice por ventanas y une los tokens de persona en tramos."""
         if not texto.strip():
             return []
         enc = self.tok.encode(texto, add_special_tokens=False)

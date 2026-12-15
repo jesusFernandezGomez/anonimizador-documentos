@@ -16,6 +16,7 @@ from .detectores import CATEGORIAS, NO_REVERSIBLES, RE_ETIQUETA, detectar
 
 @dataclass
 class Sospecha:
+    """Un posible dato personal que sigue a la vista en un archivo ya anonimizado."""
     archivo: str
     tipo: str        # clave de CATEGORIAS
     texto: str
@@ -24,6 +25,7 @@ class Sospecha:
 
     @property
     def tipo_legible(self):
+        """Nombre del tipo de dato para mostrarlo al usuario."""
         return CATEGORIAS.get(self.tipo, ("", self.tipo))[1]
 
 
@@ -42,6 +44,7 @@ _TAG_NOMBRE = {"cmAuthor", "author", "person"}
 
 
 def _donde(nombre: str) -> str:
+    """Nombre legible de la parte de un Office/ODF («encabezado», «comentarios», «propiedades del archivo»...)."""
     n = nombre.lower()
     reglas = [("header", "encabezado"), ("footer", "pie de página"), ("comment", "comentarios"),
               ("footnote", "notas al pie"), ("endnote", "notas finales"), ("docprops", "propiedades del archivo"),
@@ -101,6 +104,7 @@ def _texto_xml(datos: bytes, donde: str) -> dict:
 
 
 def _bloques_zip(ruta: Path):
+    """(dónde, texto) de cada parte XML de un documento Office u OpenDocument."""
     with zipfile.ZipFile(ruta) as z:
         for nombre in z.namelist():
             if not nombre.endswith((".xml", ".rels")) or _PARTES_FUERA.search(nombre):
@@ -113,6 +117,7 @@ def _bloques_zip(ruta: Path):
 
 
 def _bloques_pdf(ruta: Path):
+    """(dónde, texto) de cada página de un PDF y de sus anotaciones, enlaces y metadatos."""
     import fitz
     with fitz.open(ruta) as doc:
         for pagina in doc:
@@ -140,6 +145,7 @@ def _bloques_pdf(ruta: Path):
 
 
 def _bloques_eml(ruta: Path):
+    """(dónde, texto) de las cabeceras, el cuerpo y los adjuntos de un correo."""
     from email import policy
     from email.parser import BytesParser
     msg = BytesParser(policy=policy.default).parsebytes(ruta.read_bytes())
@@ -172,6 +178,7 @@ def _bloques_eml(ruta: Path):
 
 
 def _bloques_texto(ruta: Path):
+    """(dónde, texto) de un archivo de texto, CSV o Markdown."""
     from .procesadores import _leer_texto
     yield "texto", _leer_texto(ruta)[0]
 
@@ -190,6 +197,7 @@ def bloques(ruta: Path):
 
 
 def _sin_etiquetas(texto: str, re_seudonimos=None) -> str:
+    """Tapa las etiquetas, los seudónimos y los tachados para no confundirlos con datos reales."""
     texto = RE_ETIQUETA.sub(lambda m: "·" * len(m.group(0)), texto)
     if re_seudonimos is not None:  # los seudónimos inventados tampoco son datos reales
         texto = re_seudonimos.sub(lambda m: "·" * len(m.group(0)), texto)
@@ -198,6 +206,7 @@ def _sin_etiquetas(texto: str, re_seudonimos=None) -> str:
 
 
 def _contexto(texto, ini, fin):
+    """Fragmento de unas 50 letras a cada lado del dato, con el dato entre «»."""
     a, b = max(0, ini - 50), min(len(texto), fin + 50)
     frag = texto[a:ini] + "«" + texto[ini:fin] + "»" + texto[fin:b]
     frag = re.sub(r"\s+", " ", frag).strip()
@@ -261,6 +270,7 @@ def comprobar(rutas, an) -> list:
 
 
 def resumen(sospechas) -> str:
+    """Frase para el informe con el resultado de la comprobación final."""
     if not sospechas:
         return "Comprobación final: no queda nada con pinta de dato personal."
     return f"Comprobación final: {len(sospechas)} posible(s) dato(s) personal(es) siguen a la vista."

@@ -14,6 +14,7 @@ TEXTO = "Contrato entre D. Juan Carlos García López, con DNI 12345678Z, móvil
 
 
 def _png_texto(texto, tam=(1700, 200)):
+    """Imagen PNG con un texto (para comprobar que el OCR encuentra datos en imágenes)."""
     from PIL import Image, ImageDraw, ImageFont
     img = Image.new("RGB", tam, "white")
     ImageDraw.Draw(img).text((20, 50), texto, fill="black", font=ImageFont.load_default(size=48))
@@ -22,6 +23,7 @@ def _png_texto(texto, tam=(1700, 200)):
 
 
 def _png_firma():
+    """Imagen PNG que imita una firma manuscrita."""
     from PIL import Image, ImageDraw
     img = Image.new("RGB", (500, 160), "white")
     ImageDraw.Draw(img).line([(30, 120), (90, 40), (130, 130), (190, 50), (260, 110), (330, 60), (420, 100)],
@@ -31,6 +33,7 @@ def _png_firma():
 
 
 def crear_ejemplos(d: Path):
+    """Crea en la carpeta d documentos de ejemplo con datos inventados en todos los formatos admitidos."""
     import docx
     import fitz
     import openpyxl
@@ -62,6 +65,7 @@ def crear_ejemplos(d: Path):
 
 
 def ejecutar(carpeta=None):
+    """Ejecuta la prueba completa y muestra cada comprobación. Devuelve 0 si todo va bien (código de salida)."""
     from . import __version__
     from .detectores import Anonimizador, DetectorNombresTransformer, Restaurador
     from .imagenes import _cascadas, ruta_tessdata

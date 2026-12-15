@@ -2,6 +2,8 @@
 
 El instalador incluye estos componentes de código abierto, cada uno con su propia licencia:
 
+El texto completo de cada licencia, con sus avisos de copyright, va en la carpeta `licencias` del programa instalado y de la versión portable (la genera `instalador/recoger_licencias.py` al compilar, leyendo los metadatos de cada paquete).
+
 | Componente | Uso | Licencia |
 |---|---|---|
 | [PyMuPDF](https://github.com/pymupdf/PyMuPDF) / MuPDF | PDF, OCR | AGPL-3.0 (o licencia comercial de Artifex) |

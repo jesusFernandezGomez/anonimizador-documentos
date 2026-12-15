@@ -1,0 +1,27 @@
+# Revisa cada semana si alguna librería que va dentro del programa tiene una vulnerabilidad conocida
+# (bases de datos de PyPI y OSV). Si encuentra alguna, la ejecución falla y GitHub avisa por correo.
+name: Seguridad de las dependencias
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # lunes a las 6:17 UTC
+  push:
+    paths: ["requirements.txt"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Buscar vulnerabilidades conocidas
+        run: |
+          python -m pip install --quiet pip-audit
+          grep -vE "^(pyinstaller|pytest)" requirements.txt > requisitos_programa.txt
+          python -m pip_audit -r requisitos_programa.txt --progress-spinner off --desc

@@ -19,6 +19,7 @@ _LANGID_ES = {0x0A, 0x03, 0x56, 0x2D}  # español, catalán, gallego, euskera
 
 
 def idioma_sistema() -> str:
+    """«es» si Windows (o el entorno en Linux/macOS) está en español, catalán, gallego o euskera; si no, «en»."""
     try:
         if sys.platform.startswith("win"):
             import ctypes
@@ -42,16 +43,19 @@ def establecer(idioma=None):
 
 
 def actual() -> str:
+    """Código del idioma de la interfaz en uso («es» o «en»)."""
     return _actual
 
 
 def _(texto: str) -> str:
+    """Traduce un texto de la interfaz al idioma actual. Si no hay traducción, devuelve el original."""
     if _actual == "en":
         return EN.get(texto, texto)
     return texto
 
 
 def texto_reinicio(codigo: str) -> str:
+    """Pregunta para reiniciar el programa, en el idioma recién elegido."""
     if codigo == "en":
         return "The interface will be shown in English after restarting the program.\n\nRestart now?"
     return "La interfaz se mostrará en español al reiniciar el programa.\n\n¿Reiniciar ahora?"

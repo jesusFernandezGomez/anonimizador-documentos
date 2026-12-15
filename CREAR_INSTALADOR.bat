@@ -42,6 +42,7 @@ pyinstaller --noconfirm --clean --windowed --name Anonimizador --icon icono.ico 
   --add-data "modelo_nombres;modelo_nombres" --collect-all onnxruntime --collect-all tokenizers ^
   --exclude-module spacy --exclude-module thinc --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib --exclude-module pytest --exclude-module skimage ^
   Anonimizador.pyw || goto :error
+python instalador\recoger_licencias.py dist\Anonimizador\licencias || goto :error
 
 echo Comprobando el programa empaquetado...
 start "" /wait "dist\Anonimizador\Anonimizador.exe" --autotest "%TEMP%\anonimizador_autotest"
@@ -61,7 +62,7 @@ if exist "%ISCC%" (
   echo.
   echo ============================================================
   echo   LISTO. Instalador creado en la carpeta dist:
-  echo   Anonimizador_Setup_4.7.0.exe  ^(doble clic para instalar^)
+  echo   Anonimizador_Setup_4.7.1.exe  ^(doble clic para instalar^)
   echo ============================================================
 ) else (
   echo No se pudo instalar Inno Setup. El programa funciona igualmente desde:

@@ -20,6 +20,7 @@ DESCARGAS = "https://github.com/jesusFernandezGomez/anonimizador-documentos/rele
 
 
 def desactivada_por_entorno():
+    """True si un administrador desactivó la comprobación con la variable ANONIMIZADOR_SIN_ACTUALIZACIONES."""
     return os.environ.get("ANONIMIZADOR_SIN_ACTUALIZACIONES", "").strip().lower() in ("1", "si", "sí", "true", "yes")
 
 
@@ -33,6 +34,7 @@ def version_tupla(texto):
 
 
 def es_mas_nueva(remota, local=__version__):
+    """True si la versión remota es posterior a la instalada."""
     r, l = version_tupla(remota), version_tupla(local)
     return bool(r and l and r > l)
 

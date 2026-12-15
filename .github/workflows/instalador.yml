@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Etiqueta de la versión (p. ej. v4.7.0), o «prueba» para compilar sin publicar"
+        description: "Etiqueta de la versión (p. ej. v4.7.1), o «prueba» para compilar sin publicar"
         required: true
 
 permissions:
@@ -67,6 +67,11 @@ jobs:
           --add-data "modelo_nombres;modelo_nombres" --collect-all onnxruntime --collect-all tokenizers
           --exclude-module spacy --exclude-module thinc --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib --exclude-module pytest --exclude-module skimage
           Anonimizador.pyw
+
+      - name: Licencias de los componentes incluidos
+        run: |
+          python instalador/recoger_licencias.py dist/Anonimizador/licencias
+          python -c "import pathlib,sys; n=sum(1 for p in pathlib.Path('dist/Anonimizador/licencias').iterdir() if p.is_dir()); print(n, 'componentes'); sys.exit(0 if n >= 20 else 1)"
 
       - name: Autoprueba del programa empaquetado
         shell: pwsh

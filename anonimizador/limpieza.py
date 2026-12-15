@@ -16,10 +16,12 @@ OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 
 
 def _w(tag):
+    """Nombre completo de una etiqueta de WordprocessingML (con su espacio de nombres)."""
     return f"{{{W}}}{tag}"
 
 
 def _quitar(e):
+    """Elimina un elemento XML conservando el texto que tenía detrás (tail)."""
     padre = e.getparent()
     if padre is None:
         return
@@ -46,21 +48,25 @@ def _desenvolver(e):
 
 
 def _serializar(raiz):
+    """XML a bytes, con la declaración que esperan Office y LibreOffice."""
     return etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
 def _sumar(cuenta, clave, n=1):
+    """Suma n al contador de un tipo de limpieza (para el resumen del informe)."""
     if n:
         cuenta[clave] = cuenta.get(clave, 0) + n
 
 
 def _resumen(nombre, cuenta, an):
+    """Añade al informe una línea con todo lo eliminado en ese archivo."""
     if cuenta:
         partes = ", ".join(f"{v} {k}" for k, v in cuenta.items())
         an.avisos_info.append(f"{nombre}: datos ocultos eliminados ({partes}).")
 
 
 def _reescribir(ruta: Path, cambios: dict, quitar=()):
+    """Reescribe un zip sustituyendo las partes de cambios y omitiendo las de quitar."""
     tmp = ruta.with_suffix(ruta.suffix + ".tmp")
     with zipfile.ZipFile(ruta) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
         for info in zin.infolist():
@@ -132,6 +138,9 @@ _PROPIEDADES_CAMBIO = ("rPrChange", "pPrChange", "sectPrChange", "tblPrChange", 
 
 
 def limpiar_docx(ruta: Path, an):
+    """Elimina de un Word los datos ocultos: acepta el control de cambios y quita comentarios, texto oculto
+    y variables de documento; anonimiza enlaces y textos alternativos. Modifica el zip en su sitio.
+    """
     cuenta = {}
     cambios, quitar = {}, set()
     with zipfile.ZipFile(ruta) as z:
@@ -200,6 +209,7 @@ def limpiar_docx(ruta: Path, an):
 
 
 def _propiedades_office(z, nombres, cambios, cuenta):
+    """Vacía las propiedades personalizadas y la empresa, el responsable y la plantilla de un Office."""
     if "docProps/custom.xml" in nombres:
         raiz = etree.fromstring(z.read("docProps/custom.xml"))
         _sumar(cuenta, "propiedades personalizadas", len(list(raiz)))
@@ -216,6 +226,8 @@ def _propiedades_office(z, nombres, cambios, cuenta):
 
 # ======================================================================= PowerPoint
 def limpiar_pptx(ruta: Path, an):
+    """Quita de un PowerPoint los comentarios y sus autores, anonimiza enlaces y textos alternativos y
+    avisa de las diapositivas ocultas (que se anonimizan igual que las visibles)."""
     cuenta, cambios = {}, {}
     with zipfile.ZipFile(ruta) as z:
         nombres = z.namelist()
@@ -242,6 +254,8 @@ def limpiar_pptx(ruta: Path, an):
 
 # ======================================================================= OpenDocument
 def limpiar_odf(ruta: Path, an):
+    """Quita de un documento de LibreOffice el control de cambios, los comentarios, el texto y las secciones
+    ocultas, y anonimiza los textos alternativos."""
     cuenta, cambios = {}, {}
     with zipfile.ZipFile(ruta) as z:
         for nombre in ("content.xml", "styles.xml"):
@@ -281,6 +295,9 @@ def limpiar_odf(ruta: Path, an):
 
 # ======================================================================= Excel (con openpyxl, antes de guardar)
 def limpiar_libro(wb, an, nombre):
+    """Limpia un Excel abierto con openpyxl: borra hojas ocultas, tablas dinámicas y vínculos a otros
+    libros, anonimiza las celdas de filas y columnas ocultas, encabezados y pies, enlaces y nombres de hoja.
+    """
     cuenta = {}
     for ws in list(wb.worksheets):
         if ws.sheet_state != "visible" and len(wb.worksheets) > 1:
@@ -343,6 +360,9 @@ def limpiar_libro(wb, an, nombre):
 
 # ======================================================================= PDF (con PyMuPDF, antes de guardar)
 def limpiar_pdf(doc, an, nombre):
+    """Elimina de un PDF anotaciones, campos de formulario, adjuntos, JavaScript, miniaturas y metadatos,
+    y anonimiza las direcciones de los enlaces.
+    """
     import fitz
     cuenta = {}
     for pagina in doc:

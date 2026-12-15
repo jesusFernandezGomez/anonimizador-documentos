@@ -27,6 +27,7 @@ td { border-bottom: 1px solid #e5e7eb; padding: 3pt; font-size: 8.5pt; }
 
 
 def sha256(ruta: Path) -> str:
+    """Huella SHA-256 de un archivo (el informe la incluye para poder demostrar qué archivo se entregó)."""
     h = hashlib.sha256()
     with open(ruta, "rb") as f:
         for bloque in iter(lambda: f.read(1 << 20), b""):
@@ -49,10 +50,14 @@ def enmascarar(texto: str, tipo: str) -> str:
 
 
 def _e(x):
+    """Escapa un valor para insertarlo en el HTML del informe."""
     return html.escape(str(x))
 
 
 def generar_informe(ruta_pdf: Path, an, originales: list, salidas: list, avisos: list, ajustes: dict):
+    """Crea el informe de anonimización en PDF (para el registro de actividades del RGPD): fecha, ajustes,
+    archivos con su huella SHA-256, cuántos datos de cada tipo se ocultaron (enmascarados, nunca completos) y avisos.
+    """
     import fitz
 
     ahora = datetime.now()

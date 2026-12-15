@@ -64,6 +64,7 @@ NO_REVERSIBLES = {"IMAGEN"}  # no se guardan en la clave
 
 @dataclass
 class Hallazgo:
+    """Un dato personal encontrado en un texto: posiciones [inicio, fin), tipo (clave de CATEGORIAS) y texto."""
     inicio: int
     fin: int
     tipo: str
@@ -71,6 +72,7 @@ class Hallazgo:
 
 
 def _sin_tildes(s: str) -> str:
+    """Quita tildes y diéresis (para comparar «Martínez» y «Martinez» como el mismo dato)."""
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
 
 
@@ -79,6 +81,7 @@ _LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
 
 
 def _valida_dni(s: str) -> bool:
+    """Comprueba la letra de control de un DNI o NIE (evita marcar números cualquiera)."""
     s = re.sub(r"[\s.\-]", "", s).upper()
     if s[0] in "XYZ":
         s = str("XYZ".index(s[0])) + s[1:]
@@ -89,6 +92,7 @@ def _valida_dni(s: str) -> bool:
 
 
 def _valida_iban(s: str) -> bool:
+    """Comprueba los dígitos de control de un IBAN (módulo 97)."""
     s = re.sub(r"[\s\-]", "", s).upper()
     if len(s) < 15:
         return False
@@ -97,6 +101,7 @@ def _valida_iban(s: str) -> bool:
 
 
 def _valida_luhn(s: str) -> bool:
+    """Comprueba un número de tarjeta con el algoritmo de Luhn."""
     d = [int(c) for c in re.sub(r"\D", "", s)]
     if not 13 <= len(d) <= 19:
         return False
@@ -111,6 +116,7 @@ def _valida_luhn(s: str) -> bool:
 
 
 def _valida_nss(s: str) -> bool:
+    """Comprueba los dígitos de control de un número de la Seguridad Social."""
     d = re.sub(r"\D", "", s)
     if len(d) != 12:
         return False
@@ -212,6 +218,7 @@ RE_COMA_NOMBRE = re.compile(rf"^,\s*({_PAL}(?:\s+{_PAL})?)")
 
 
 def _tiene_nombre_conocido(txt):
+    """True si alguna palabra del texto está en las listas de nombres o apellidos."""
     return any(_sin_tildes(p.lower().strip(".,")) in NOMBRES_SET or _sin_tildes(p.lower().strip(".,")) in APELLIDOS_SET
                for p in txt.split())
 
@@ -254,6 +261,9 @@ def no_es_persona(h, texto):
 
 
 def _detecta_nombres(texto: str):
+    """Detector de nombres por reglas, sin IA: tratamientos («Sr.», «Dña.»), etiquetas como «Nombre:»
+    y secuencias de nombres y apellidos conocidos. Devuelve una lista de Hallazgo de tipo PERSONA.
+    """
     hallazgos = []
     for patron in (RE_TITULO, RE_ETIQUETA_NOMBRE, RE_NOMBRE_JAUNA):
         for m in patron.finditer(texto):
@@ -330,6 +340,7 @@ class DetectorNombresIA:
         self.nlp = self._cargar("es")
 
     def _cargar(self, idioma):
+        """Carga (una sola vez) el modelo de spaCy del idioma pedido, si está instalado."""
         if idioma in self.modelos:
             return self.modelos[idioma]
         nlp = None
@@ -348,9 +359,11 @@ class DetectorNombresIA:
 
     @property
     def disponible(self):
+        """True si hay al menos un modelo de spaCy instalado."""
         return self.nlp is not None
 
     def idiomas_disponibles(self):
+        """Idiomas con modelo de spaCy instalado."""
         return [NOMBRES_IDIOMA[i] for i in ("es", "en", "ca") if self._cargar(i) is not None]
 
     def _valorar(self, texto, ini, txt, exigir_conocido_en_corto=True):
@@ -387,6 +400,7 @@ class DetectorNombresIA:
         return Hallazgo(ini, ini + len(txt), "PERSONA", txt)
 
     def detecta(self, texto: str):
+        """Busca personas con spaCy y aplica los mismos filtros que el resto de detectores (_valorar)."""
         if not self.nlp or not texto.strip():
             return []
         idioma = detectar_idioma(texto)
@@ -454,12 +468,15 @@ class DetectorNombresTransformer:
 
     @property
     def disponible(self):
+        """True si el modelo se ha cargado bien."""
         return self.ner is not None
 
     def idiomas_disponibles(self):
+        """El modelo es único para todos los idiomas."""
         return ["Español", "English", "Català", "Galego", "Euskara"] if self.ner else []
 
     def detecta(self, texto: str):
+        """Devuelve las personas del texto como lista de Hallazgo de tipo PERSONA."""
         if not self.ner or not texto.strip():
             return []
         res = []
@@ -580,12 +597,16 @@ class Anonimizador:
         self.reiniciar_estadisticas()
 
     def reiniciar_estadisticas(self):
+        """Vacía los contadores de la pasada actual (se llama antes de analizar y antes de guardar)."""
         self.estadisticas = {}
         self.ocurrencias = {}
         self.archivos_de = {}
 
     @staticmethod
     def _clave(tipo, texto):
+        """Forma normalizada de un dato para reconocerlo aunque cambie la escritura: sin tildes, en minúsculas
+        y, en números, sin espacios ni guiones («612 34 56 78» y «612345678» son el mismo teléfono).
+        """
         t = _sin_tildes(texto.lower())
         if tipo in ("PERSONA", "PERSONALIZADO", "DIRECCION"):
             t = re.sub(r"\s+", " ", t).strip()
@@ -596,17 +617,21 @@ class Anonimizador:
         return tipo + ":" + t
 
     def excluir(self, etiqueta):
+        """Marca el dato de esa etiqueta como «no ocultar» (el usuario lo desmarcó en la revisión)."""
         for clave, etq in self.tabla.items():
             if etq == etiqueta:
                 self.excluidas_claves.add(clave)
 
     def incluir(self, etiqueta):
+        """Deshace excluir(): el dato vuelve a ocultarse."""
         self.excluidas_claves -= {c for c, e in self.tabla.items() if e == etiqueta}
 
     def excluido(self, tipo, texto):
+        """True si el usuario desmarcó ese dato."""
         return self._clave(tipo, texto) in self.excluidas_claves
 
     def contexto_de(self, etiqueta):
+        """Frase donde aparece el dato de esa etiqueta, para mostrarla en la revisión."""
         for clave, etq in self.tabla.items():
             if etq == etiqueta and clave in self.contexto:
                 return self.contexto[clave]
@@ -637,6 +662,7 @@ class Anonimizador:
         return self.TACHADO if self.modo == "tachado" else etq
 
     def _seudonimo(self, tipo, texto):
+        """Genera un seudónimo realista que no coincida con ningún dato real ya visto."""
         from .seudonimos import GeneradorSeudonimos
         if self._generador is None:
             self._generador = GeneradorSeudonimos()
@@ -650,6 +676,7 @@ class Anonimizador:
         return self.TACHADO if self.modo == "tachado" else etq
 
     def reversible(self):
+        """True si el modo permite recuperar los datos reales con la clave (etiquetas y seudónimos)."""
         return self.modo in ("etiqueta", "seudonimo")
 
     def correspondencias_clave(self):
@@ -662,6 +689,7 @@ class Anonimizador:
                 if e in self.ocurrencias and self.tipo_de.get(e) not in NO_REVERSIBLES}
 
     def hallazgos(self, texto, ocr=False):
+        """Detecta los datos de un texto, quita los que el usuario desmarcó y guarda su contexto."""
         hs = detectar(texto, self.activas, self.personalizadas, self.excluidas, self.ia, ocr=ocr,
                       forzados=getattr(self, "forzados", None))
         if self.excluidas_claves:
@@ -676,6 +704,7 @@ class Anonimizador:
         return hs
 
     def anonimizar_texto(self, texto):
+        """Devuelve (texto con los datos sustituidos, lista de Hallazgo)."""
         hs = self.hallazgos(texto)
         partes, pos = [], 0
         for h in hs:
@@ -714,12 +743,14 @@ class Restaurador:
         self.opciones = {"ocr": False, "imagenes": "no", "capa_ocr": False}
 
     def _orig(self, etq):
+        """Dato original de una etiqueta o un seudónimo, o None si no está en la clave."""
         orig = self.originales.get("[" + re.sub(r"\s+", "_", etq.strip("[] ").upper()) + "]")
         if orig is None:
             orig = self.seudonimos.get(re.sub(r"\s+", " ", etq.strip()).lower())
         return orig
 
     def hallazgos(self, texto, ocr=False):
+        """Busca en el texto las etiquetas y los seudónimos que están en la clave."""
         res = []
         for m in RE_ETIQUETA.finditer(texto or ""):
             if self._orig(m.group(0)) is not None:
@@ -733,6 +764,7 @@ class Restaurador:
         return res
 
     def etiqueta(self, tipo, texto, contexto=None):
+        """Devuelve el dato original (es el equivalente de Anonimizador.etiqueta al revés)."""
         orig = self._orig(texto)
         if orig is None:
             return texto
@@ -740,6 +772,7 @@ class Restaurador:
         return orig
 
     def anonimizar_texto(self, texto):
+        """Devuelve (texto con los datos reales, lista de Hallazgo). Se llama así para compartir interfaz."""
         hs = self.hallazgos(texto)
         partes, pos = [], 0
         for h in hs:
