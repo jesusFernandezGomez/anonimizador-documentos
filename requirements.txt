@@ -1,0 +1,13 @@
+pymupdf==1.26.7
+python-docx>=1.1
+openpyxl>=3.1
+python-pptx>=1.0
+extract-msg>=0.48
+opencv-python-headless>=4.9,<5
+numpy
+customtkinter>=5.2
+tkinterdnd2>=0.4
+pillow>=10
+spacy>=3.8,<3.9
+pyinstaller>=6.10
+pytest>=8

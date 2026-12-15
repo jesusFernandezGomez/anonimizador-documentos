@@ -1,0 +1,759 @@
+"""Anonimización de PDF (también escaneados, con OCR local), Word, Excel, PowerPoint, OpenDocument,
+correos (.eml/.msg), CSV y texto."""
+import csv
+import io
+import re
+import zipfile
+from pathlib import Path
+
+from .detectores import Anonimizador, _sin_tildes
+
+FORMATOS = (".pdf", ".docx", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp", ".eml", ".msg", ".txt", ".csv", ".md")
+EXT_IMAGEN = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
+
+
+def _opciones(an):
+    return getattr(an, "opciones", None) or {"ocr": False, "imagenes": "no", "capa_ocr": False}
+
+
+def _limpiar(an):
+    return _opciones(an).get("limpiar", False)
+
+
+def _modo_imagenes(an):
+    if "IMAGEN" not in getattr(an, "activas", set()):
+        return "no"
+    return _opciones(an).get("imagenes", "auto")
+
+
+def _registrar_imagen(an, datos_huella, descripcion):
+    """Da de alta la imagen en la tabla (para poder revisarla) y dice si hay que taparla."""
+    clave = an._clave("IMAGEN", datos_huella)
+    res = an.etiqueta("IMAGEN", datos_huella, contexto=descripcion)
+    if res == datos_huella:  # el usuario la desmarcó en la revisión
+        return None
+    etq = an.tabla.get(clave)
+    if etq and etq not in an.descripcion:
+        an.descripcion[etq] = descripcion
+    return etq or "[IMAGEN]"
+
+
+def decidir_imagen(an, datos: bytes, donde: str, cache: dict):
+    """Devuelve la etiqueta si la imagen debe ocultarse, o None."""
+    from .imagenes import analizar_imagen, huella
+    modo = _modo_imagenes(an)
+    if modo == "no":
+        return None
+    h = huella(datos)
+    cache = getattr(an, "cache_imagenes", cache)  # se reutiliza entre el análisis y el guardado
+    if h not in cache:
+        cache[h] = ["imagen"] if modo == "todas" else analizar_imagen(datos, an, ocr=_opciones(an).get("ocr", True))
+    motivos = cache[h]
+    if not motivos:
+        return None
+    return _registrar_imagen(an, h, f"{', '.join(motivos).capitalize()} · {donde}")
+
+
+# ======================================================================= PDF
+def _marcar(pagina, r, etq, an):
+    import fitz
+    if an.modo == "tachado":
+        pagina.add_redact_annot(r, fill=(0, 0, 0))
+    else:
+        tam = max(4, min(r.height * 0.75, r.width / (max(len(etq), 1) * 0.55)))
+        pagina.add_redact_annot(r, text=etq, fontname="helv", fontsize=tam, fill=(0.92, 0.92, 0.92), text_color=(0, 0, 0))
+
+
+def anonimizar_pdf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    import fitz  # PyMuPDF (usar 1.26.x: la 2.x desplaza el texto al aplicar las redacciones)
+    from .imagenes import detectar_caras, huella, idiomas_ocr, ruta_tessdata
+
+    opciones = _opciones(an)
+    tessdata = ruta_tessdata() if opciones.get("ocr") else None
+    doc = fitz.open(ruta_in)
+    if doc.needs_pass:
+        raise ValueError("el PDF está protegido con contraseña")
+    if _limpiar(an):
+        from .limpieza import limpiar_pdf
+        limpiar_pdf(doc, an, ruta_in.name)
+    sin_texto, paginas_ocr, cache, n_imagenes = 0, set(), {}, 0
+    for pagina in doc:
+        num = pagina.number + 1
+        texto = pagina.get_text("text")
+        tp, es_ocr = None, False
+        area_pagina = abs(pagina.rect)
+        imagenes = pagina.get_image_info(xrefs=True)
+        escaneada = not texto.strip() and any(abs(fitz.Rect(i["bbox"]) & pagina.rect) > 0.5 * area_pagina for i in imagenes)
+        if not texto.strip() and imagenes:
+            if tessdata:
+                try:
+                    tp = pagina.get_textpage_ocr(language=idiomas_ocr(), dpi=300, full=True, tessdata=tessdata)
+                    texto = pagina.get_text("text", textpage=tp)
+                    es_ocr = True
+                    paginas_ocr.add(pagina.number)
+                except Exception:
+                    sin_texto += 1
+            else:
+                sin_texto += 1
+        # Se sustituyen los saltos de línea por espacios (misma longitud) para detectar datos partidos en dos líneas
+        hallazgos = sorted(an.hallazgos(texto.replace("\n", " "), ocr=es_ocr), key=lambda h: -(h.fin - h.inicio))
+        usados = []
+        for h in hallazgos:
+            etq = an.etiqueta(h.tipo, h.texto)
+            fragmentos = [f for f in texto[h.inicio:h.fin].split("\n") if f.strip()]
+            for frag in fragmentos:
+                rects = pagina.search_for(frag.strip(), textpage=tp)
+                if not rects and " " in frag:
+                    rects = [r for palabra in frag.split() if len(palabra) > 2 for r in pagina.search_for(palabra, textpage=tp)]
+                for r in rects:
+                    if any(abs((r & u).get_area()) > 0.5 * r.get_area() for u in usados if r.intersects(u)):
+                        continue
+                    usados.append(r)
+                    _marcar(pagina, r, etq, an)
+        # Imágenes: fotos, firmas, DNI escaneados...
+        if _modo_imagenes(an) != "no":
+            for info in imagenes:
+                bbox = fitz.Rect(info["bbox"]) & pagina.rect
+                if bbox.is_empty or abs(bbox) < 400:
+                    continue
+                if abs(bbox) > 0.5 * area_pagina:
+                    # página escaneada completa: se tapan solo las caras que aparezcan en ella
+                    try:
+                        import numpy as np
+                        pix = pagina.get_pixmap(dpi=100, colorspace=fitz.csGRAY, clip=bbox)
+                        gris = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
+                        for (x, y, w, hh) in detectar_caras(gris):
+                            f = 72 / 100
+                            r = fitz.Rect(bbox.x0 + x * f, bbox.y0 + y * f, bbox.x0 + (x + w) * f, bbox.y0 + (y + hh) * f)
+                            r = r + (-r.width * 0.25, -r.height * 0.35, r.width * 0.25, r.height * 0.25)
+                            etq = _registrar_imagen(an, huella(pix.samples) + f"{x}{y}", f"Foto con cara · {ruta_in.name}, pág. {num}")
+                            if etq:
+                                _marcar(pagina, r & pagina.rect, etq, an)
+                                n_imagenes += 1
+                    except Exception:
+                        pass
+                    continue
+                xref = info.get("xref") or 0
+                if xref <= 0:
+                    continue
+                try:
+                    pix = fitz.Pixmap(doc, xref)
+                    if pix.n - pix.alpha > 3:
+                        pix = fitz.Pixmap(fitz.csRGB, pix)
+                    datos = pix.tobytes("png")
+                except Exception:
+                    continue
+                etq = decidir_imagen(an, datos, f"{ruta_in.name}, pág. {num}", cache)
+                if etq:
+                    _marcar(pagina, bbox, etq if an.modo != "tachado" else "", an)
+                    n_imagenes += 1
+        # Se elimina de verdad lo que hay bajo las zonas marcadas (texto y píxeles), no es un recuadro encima
+        pagina.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS)
+    if sin_texto:
+        avisos.append(f"{sin_texto} página(s) escaneadas no se han podido leer con OCR: revísalas a mano.")
+    if paginas_ocr:
+        an.avisos_info.append(f"{ruta_in.name}: {len(paginas_ocr)} página(s) escaneadas leídas con OCR local.")
+    if n_imagenes:
+        an.avisos_info.append(f"{ruta_in.name}: {n_imagenes} imagen(es) tapadas.")
+    doc.set_metadata({})
+    try:
+        doc.del_xml_metadata()
+    except Exception:
+        pass
+    if paginas_ocr and opciones.get("capa_ocr") and tessdata:
+        # Capa de texto invisible en las páginas escaneadas, para que la IA pueda leerlas
+        nuevo = fitz.open()
+        for pagina in doc:
+            if pagina.number in paginas_ocr:
+                try:
+                    pix = pagina.get_pixmap(dpi=200)
+                    with fitz.open("pdf", pix.pdfocr_tobytes(language=idiomas_ocr(), tessdata=tessdata)) as tmp:
+                        nuevo.insert_pdf(tmp)
+                    continue
+                except Exception:
+                    pass
+            nuevo.insert_pdf(doc, from_page=pagina.number, to_page=pagina.number)
+        doc.close()
+        doc = nuevo
+    doc.save(ruta_out, garbage=4, deflate=True, clean=True)
+    doc.close()
+
+
+# ======================================================================= utilidades XML
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+TEXT_NS = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+
+
+class _Hueco:
+    """Un trozo de texto dentro del XML (el .text de un nodo o el .tail)."""
+    __slots__ = ("nodo", "attr")
+
+    def __init__(self, nodo, attr):
+        self.nodo, self.attr = nodo, attr
+
+    def get(self):
+        return getattr(self.nodo, self.attr) or ""
+
+    def set(self, v):
+        setattr(self.nodo, self.attr, v)
+
+
+def _reemplazar_en_huecos(huecos, an):
+    """Reemplaza los datos de un párrafo aunque estén repartidos en varios trozos, conservando el formato."""
+    if not huecos:
+        return
+    texto = "".join(h.get() for h in huecos)
+    hallazgos = an.hallazgos(texto)
+    if not hallazgos:
+        return
+    limites, pos = [], 0
+    for h in huecos:
+        n = len(h.get())
+        limites.append((pos, pos + n))
+        pos += n
+    nuevos = [list(h.get()) for h in huecos]
+    for hz in reversed(hallazgos):
+        etq = an.etiqueta(hz.tipo, hz.texto)
+        primero = True
+        for i, (a, b) in enumerate(limites):
+            if b <= hz.inicio or a >= hz.fin:
+                continue
+            ini, fin = max(a, hz.inicio) - a, min(b, hz.fin) - a
+            nuevos[i][ini:fin] = [etq] if primero else []
+            primero = False
+    for h, chars in zip(huecos, nuevos):
+        h.set("".join(chars))
+
+
+def _anonimizar_parrafo_xml(p, an: Anonimizador, ns=W_NS):
+    nodos = list(p.iter(f"{{{ns}}}t"))
+    _reemplazar_en_huecos([_Hueco(t, "text") for t in nodos], an)
+    if ns == W_NS:
+        for t in nodos:
+            t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+
+def _procesar_imagenes_zip(ruta: Path, an, avisos, carpetas=("word/media/", "ppt/media/", "Pictures/")):
+    """Analiza las imágenes de un .docx/.pptx/.odt y sustituye las que contienen datos personales."""
+    if _modo_imagenes(an) == "no":
+        return
+    from .imagenes import imagen_sustituta
+    cache, cambios = {}, {}
+    with zipfile.ZipFile(ruta) as z:
+        for info in z.infolist():
+            if info.filename.startswith(carpetas) and info.filename.lower().endswith(EXT_IMAGEN):
+                datos = z.read(info)
+                etq = decidir_imagen(an, datos, f"{ruta.name.replace('_anonimizado', '')}, {Path(info.filename).name}", cache)
+                if etq:
+                    texto = "IMAGEN OCULTA" if an.modo == "tachado" else etq.strip("[]").replace("_", " ") + " OCULTA"
+                    cambios[info.filename] = imagen_sustituta(datos, Path(info.filename).suffix[1:], texto)
+    if cambios:
+        _reescribir_zip(ruta, cambios)
+        an.avisos_info.append(f"{ruta.name}: {len(cambios)} imagen(es) sustituidas.")
+
+
+def _reescribir_zip(ruta: Path, cambios: dict):
+    tmp = ruta.with_suffix(ruta.suffix + ".tmp")
+    with zipfile.ZipFile(ruta) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            datos = cambios.get(info.filename, zin.read(info))
+            # en OpenDocument el «mimetype» debe ir el primero y sin comprimir
+            tipo = zipfile.ZIP_STORED if info.filename == "mimetype" else zipfile.ZIP_DEFLATED
+            zout.writestr(info, datos, compress_type=tipo)
+    tmp.replace(ruta)
+
+
+def anonimizar_docx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    import docx
+
+    if _limpiar(an):
+        from .limpieza import limpiar_docx
+        ruta_out.write_bytes(ruta_in.read_bytes())
+        limpiar_docx(ruta_out, an)
+        ruta_in = ruta_out
+    d = docx.Document(ruta_in)
+    partes = [d.part]
+    for s in d.sections:
+        for hf in (s.header, s.footer, s.first_page_header, s.first_page_footer, s.even_page_header, s.even_page_footer):
+            try:
+                if not hf.is_linked_to_previous:
+                    partes.append(hf.part)
+            except Exception:
+                pass
+    # Notas al pie, comentarios, etc.
+    for rel in d.part.rels.values():
+        if rel.is_external:
+            continue
+        nombre = str(rel.target_part.partname)
+        if any(x in nombre for x in ("footnotes", "endnotes", "comments")):
+            partes.append(rel.target_part)
+    vistos = set()
+    for parte in partes:
+        if id(parte) in vistos:
+            continue
+        vistos.add(id(parte))
+        elemento = getattr(parte, "element", None)
+        if elemento is None:
+            try:
+                from docx.oxml import parse_xml
+                elemento = parse_xml(parte.blob)
+                for p in elemento.iter(f"{{{W_NS}}}p"):
+                    _anonimizar_parrafo_xml(p, an)
+                from lxml import etree
+                parte._blob = etree.tostring(elemento, xml_declaration=True, encoding="UTF-8", standalone=True)
+            except Exception:
+                avisos.append(f"No se pudo revisar la parte {parte.partname}")
+            continue
+        for p in elemento.iter(f"{{{W_NS}}}p"):
+            _anonimizar_parrafo_xml(p, an)
+    cp = d.core_properties
+    for campo in ("author", "last_modified_by", "title", "subject", "keywords", "comments", "category"):
+        try:
+            setattr(cp, campo, "")
+        except Exception:
+            pass
+    d.save(ruta_out)
+    _limpiar_core_xml(ruta_out)
+    _procesar_imagenes_zip(ruta_out, an, avisos)
+
+
+# ======================================================================= PPTX (PowerPoint)
+def _limpiar_core_xml(ruta: Path):
+    """Vacía autor, último en modificar, etc. de docProps/core.xml (Office)."""
+    from lxml import etree
+    with zipfile.ZipFile(ruta) as z:
+        if "docProps/core.xml" not in z.namelist():
+            return
+        raiz = etree.fromstring(z.read("docProps/core.xml"))
+    for e in raiz:
+        nombre = etree.QName(e).localname
+        if nombre in ("creator", "lastModifiedBy", "title", "subject", "keywords", "description", "category"):
+            e.text = ""
+    _reescribir_zip(ruta, {"docProps/core.xml": etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)})
+
+
+def anonimizar_pptx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    from lxml import etree
+    if _limpiar(an):
+        from .limpieza import limpiar_pptx
+        ruta_out.write_bytes(ruta_in.read_bytes())
+        limpiar_pptx(ruta_out, an)
+        ruta_in = ruta_out
+    cambios = {}
+    with zipfile.ZipFile(ruta_in) as z:
+        for nombre in z.namelist():
+            if re.match(r"ppt/(slides/slide|notesSlides/notesSlide|comments/comment|commentAuthors|diagrams/data)\w*\.xml$", nombre) \
+                    or nombre in ("ppt/commentAuthors.xml",):
+                raiz = etree.fromstring(z.read(nombre))
+                for p in raiz.iter(f"{{{A_NS}}}p"):
+                    _anonimizar_parrafo_xml(p, an, A_NS)
+                # comentarios: el texto está en <p:text>
+                for t in raiz.iter("{http://schemas.openxmlformats.org/presentationml/2006/main}text"):
+                    _reemplazar_en_huecos([_Hueco(t, "text")], an)
+                for autor in raiz.iter("{http://schemas.openxmlformats.org/presentationml/2006/main}cmAuthor"):
+                    autor.set("name", "Autor"); autor.set("initials", "A")
+                cambios[nombre] = etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
+    ruta_out.write_bytes(ruta_in.read_bytes())
+    _reescribir_zip(ruta_out, cambios)
+    _limpiar_core_xml(ruta_out)
+    _procesar_imagenes_zip(ruta_out, an, avisos)
+
+
+# ======================================================================= OpenDocument (.odt, .ods, .odp)
+def _huecos_odf(p):
+    huecos = []
+
+    def recorrer(e):
+        huecos.append(_Hueco(e, "text"))
+        for hijo in e:
+            if hijo.tag in (f"{{{TEXT_NS}}}p", f"{{{TEXT_NS}}}h"):
+                continue  # los párrafos anidados (notas) se procesan aparte
+            recorrer(hijo)
+            huecos.append(_Hueco(hijo, "tail"))
+    recorrer(p)
+    return huecos
+
+
+def anonimizar_odf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    from lxml import etree
+    if _limpiar(an):
+        from .limpieza import limpiar_odf
+        ruta_out.write_bytes(ruta_in.read_bytes())
+        limpiar_odf(ruta_out, an)
+        ruta_in = ruta_out
+    cambios = {}
+    with zipfile.ZipFile(ruta_in) as z:
+        for nombre in ("content.xml", "styles.xml"):
+            if nombre not in z.namelist():
+                continue
+            raiz = etree.fromstring(z.read(nombre))
+            for p in list(raiz.iter(f"{{{TEXT_NS}}}p", f"{{{TEXT_NS}}}h")):
+                _reemplazar_en_huecos(_huecos_odf(p), an)
+            cambios[nombre] = etree.tostring(raiz, xml_declaration=True, encoding="UTF-8")
+        if "meta.xml" in z.namelist():
+            raiz = etree.fromstring(z.read("meta.xml"))
+            for e in raiz.iter():
+                if etree.QName(e).localname in ("initial-creator", "creator", "title", "subject", "keyword", "description"):
+                    e.text = ""
+            cambios["meta.xml"] = etree.tostring(raiz, xml_declaration=True, encoding="UTF-8")
+    ruta_out.write_bytes(ruta_in.read_bytes())
+    _reescribir_zip(ruta_out, cambios)
+    _procesar_imagenes_zip(ruta_out, an, avisos)
+
+
+# ======================================================================= Correo (.eml, .msg)
+_CABECERAS_FUERA = ("received", "return-path", "x-", "dkim-signature", "arc-", "authentication-results", "message-id",
+                    "in-reply-to", "references", "thread-", "delivered-to", "list-", "received-spf")
+
+
+def _anonimizar_html(html, an):
+    partes = re.split(r"(<[^>]+>)", html)
+    for i, parte in enumerate(partes):
+        if parte.startswith("<"):
+            partes[i] = re.sub(r"mailto:[^\"'>\s]+", lambda m: "mailto:" + an.anonimizar_texto(m.group(0)[7:])[0], parte)
+        elif parte.strip():
+            partes[i] = an.anonimizar_texto(parte)[0]
+    return "".join(partes)
+
+
+def _anonimizar_mensaje(msg, an, avisos, nombre):
+    import tempfile
+    from email.message import EmailMessage
+    for clave in list(msg.keys()):
+        if clave.lower().startswith(_CABECERAS_FUERA):
+            del msg[clave]
+    for cab in ("From", "To", "Cc", "Bcc", "Reply-To", "Sender", "Subject"):
+        valores = msg.get_all(cab)
+        if valores:
+            del msg[cab]
+            for v in valores:
+                msg[cab] = an.anonimizar_texto(str(v))[0]
+    partes = list(msg.walk()) if msg.is_multipart() else [msg]
+    for parte in partes:
+        if parte.is_multipart():
+            continue
+        tipo = parte.get_content_type()
+        archivo = parte.get_filename()
+        if archivo:
+            ext = Path(archivo).suffix.lower()
+            datos = parte.get_payload(decode=True) or b""
+            nuevo_nombre = an.anonimizar_texto(Path(archivo).stem)[0] + ext
+            if ext in PROCESADORES and ext not in (".eml", ".msg"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    origen = Path(tmp) / f"adjunto{ext}"
+                    origen.write_bytes(datos)
+                    actual = getattr(an, "archivo_actual", "")
+                    salida, av = anonimizar_archivo(origen, Path(tmp) / "out", an)
+                    an.archivo_actual = actual
+                    avisos += [f"adjunto {archivo}: {a}" for a in av]
+                    parte.set_payload(salida.read_bytes())
+            elif ext in EXT_IMAGEN:
+                etq = decidir_imagen(an, datos, f"{nombre}, adjunto {nuevo_nombre}", {})
+                if etq:
+                    from .imagenes import imagen_sustituta
+                    parte.set_payload(imagen_sustituta(datos, ext[1:]))
+            else:
+                parte.set_payload(b"")
+                avisos.append(f"Adjunto {archivo} eliminado (formato que no se puede anonimizar).")
+            from email import encoders
+            del parte["Content-Transfer-Encoding"]
+            encoders.encode_base64(parte)
+            parte.set_param("filename", nuevo_nombre, header="Content-Disposition")
+            if parte.get_param("name"):
+                parte.set_param("name", nuevo_nombre)
+        elif tipo == "text/plain":
+            parte.set_content(an.anonimizar_texto(parte.get_content())[0], subtype="plain")
+        elif tipo == "text/html":
+            parte.set_content(_anonimizar_html(parte.get_content(), an), subtype="html")
+    return msg
+
+
+def anonimizar_eml(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    from email import policy
+    from email.parser import BytesParser
+    msg = BytesParser(policy=policy.default).parsebytes(ruta_in.read_bytes())
+    msg = _anonimizar_mensaje(msg, an, avisos, ruta_in.name)
+    ruta_out.write_bytes(msg.as_bytes(policy=policy.default))
+
+
+def msg_a_eml(ruta: Path):
+    """Convierte un correo de Outlook (.msg) en un EmailMessage estándar."""
+    import extract_msg
+    from email.message import EmailMessage
+    from email.utils import format_datetime
+    m = extract_msg.openMsg(str(ruta))
+    try:
+        e = EmailMessage()
+        for cab, valor in (("From", m.sender), ("To", m.to), ("Cc", m.cc), ("Subject", m.subject)):
+            if valor:
+                e[cab] = str(valor).replace("\r", " ").replace("\n", " ")
+        try:
+            if m.date:
+                e["Date"] = format_datetime(m.date) if not isinstance(m.date, str) else m.date
+        except Exception:
+            pass
+        e.set_content(m.body or "")
+        html = getattr(m, "htmlBody", None)
+        if html:
+            e.add_alternative(html.decode("utf-8", "replace") if isinstance(html, bytes) else html, subtype="html")
+        for adj in m.attachments:
+            datos = getattr(adj, "data", None)
+            if not isinstance(datos, (bytes, bytearray)):
+                continue
+            nombre = adj.longFilename or adj.shortFilename or "adjunto"
+            e.add_attachment(bytes(datos), maintype="application", subtype="octet-stream", filename=nombre)
+        return e
+    finally:
+        m.close()
+
+
+def anonimizar_msg(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    from email import policy
+    msg = _anonimizar_mensaje(msg_a_eml(ruta_in), an, avisos, ruta_in.name)
+    ruta_out.write_bytes(msg.as_bytes(policy=policy.default))
+    avisos.append("El correo de Outlook se ha guardado como .eml (se abre con Outlook, Thunderbird o el Bloc de notas).")
+
+
+# ======================================================================= XLSX
+CABECERAS = {
+    "PERSONA": ("nombre", "apellido", "apellidos", "titular", "cliente", "paciente", "empleado", "trabajador",
+                "contacto", "responsable", "persona", "nombre completo", "alumno", "usuario",
+                "nom", "cognom", "cognoms", "nom i cognoms", "pacient", "client", "treballador",      # catalán
+                "nome", "apelido", "apelidos", "nome e apelidos", "traballador",                       # gallego
+                "izena", "abizena", "abizenak", "izen abizenak", "langilea", "bezeroa", "gaixoa",      # euskera
+                "name", "first name", "last name", "surname", "full name", "patient", "customer",       # inglés
+                "employee", "contact", "given name", "family name"),
+    "DNI": ("dni", "nie", "nif", "documento", "doc identidad", "pasaporte", "dni/nie", "nif/nie", "nan",
+            "passaport", "passport", "id number", "national id"),
+    "EMAIL": ("email", "e-mail", "correo", "correo electronico", "mail", "correu", "correu electronic",
+              "posta elektronikoa", "helbide elektronikoa", "email address"),
+    "TELEFONO": ("telefono", "tel", "tlf", "tfno", "movil", "celular", "phone", "telf", "telefon", "mobil",
+                 "telefonoa", "mugikorra", "mobile", "telephone", "phone number"),
+    "DIRECCION": ("direccion", "domicilio", "calle", "address", "direccion postal", "adreca", "domicili",
+                  "enderezo", "helbidea", "street", "home address"),
+    "IBAN": ("iban", "cuenta", "cuenta bancaria", "ccc", "n cuenta"),
+    "NSS": ("nss", "seguridad social", "n seguridad social", "naf", "n afiliacion", "afiliacion"),
+    "NHC": ("nhc", "historia", "historia clinica", "n historia", "episodio", "n episodio"),
+    "CIP": ("cip", "tsi", "tarjeta sanitaria"),
+    "EXPEDIENTE": ("expediente", "n expediente", "procedimiento", "autos"),
+    "EMPLEADO": ("n empleado", "id empleado", "codigo empleado", "matricula empleado", "legajo"),
+    "SALARIO": ("salario", "sueldo", "salario bruto", "bruto anual", "retribucion", "neto", "liquido", "salary", "sou", "soldata"),
+    "ID_EXT": ("ssn", "social security number", "ni number", "national insurance number", "nino"),
+}
+
+
+def _tipo_por_cabecera(valor, activas):
+    if not isinstance(valor, str):
+        return None
+    v = re.sub(r"[^a-z0-9/ ]", " ", _sin_tildes(valor.lower()))
+    v = re.sub(r"\s+", " ", v).strip()
+    if not v or len(v) > 30 or len(v.split()) > 4 or re.search(r"\d", v) or "@" in valor:
+        return None
+    for tipo, claves in CABECERAS.items():
+        if tipo in activas and (v in claves or any(v.startswith(c + " ") for c in claves)):
+            return tipo
+    return None
+
+
+def anonimizar_xlsx(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    import openpyxl
+
+    keep_vba = ruta_in.suffix.lower() == ".xlsm"
+    wb = openpyxl.load_workbook(ruta_in, keep_vba=keep_vba)
+    if _limpiar(an):
+        from .limpieza import limpiar_libro
+        limpiar_libro(wb, an, ruta_in.name)
+    for ws in wb.worksheets:
+        # Columnas cuyo encabezado indica datos personales (busca en las 5 primeras filas)
+        columnas = {}
+        fila_cabecera = {}
+        nombre_cabecera = {}
+        for fila in ws.iter_rows(min_row=1, max_row=min(5, ws.max_row)):
+            for c in fila:
+                tipo = _tipo_por_cabecera(c.value, an.activas)
+                if tipo and c.column not in columnas:
+                    columnas[c.column] = tipo
+                    fila_cabecera[c.column] = c.row
+                    nombre_cabecera[c.column] = str(c.value).strip()
+        for fila in ws.iter_rows():
+            for c in fila:
+                v = c.value
+                if v is None or c.data_type == "f" or (isinstance(v, str) and v.startswith("=")):
+                    continue
+                if c.column in columnas and c.row > fila_cabecera[c.column] and str(v).strip():
+                    nuevo = an.etiqueta(columnas[c.column], str(v).strip(),
+                                        contexto=f"Hoja «{ws.title}», columna «{nombre_cabecera[c.column]}», celda {c.coordinate}")
+                    if nuevo != str(v).strip():
+                        c.value = nuevo
+                    continue
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    s = str(int(v)) if float(v).is_integer() else str(v)
+                    if len(s) >= 9:
+                        nuevo, hs = an.anonimizar_texto(s)
+                        if hs:
+                            c.value = nuevo
+                    continue
+                if isinstance(v, str):
+                    nuevo, hs = an.anonimizar_texto(v)
+                    if hs:
+                        c.value = nuevo
+        # Comentarios de celdas
+        for fila in ws.iter_rows():
+            for c in fila:
+                if c.comment:
+                    c.comment = None
+    wb.properties.creator = ""
+    wb.properties.lastModifiedBy = ""
+    wb.save(ruta_out)
+
+
+# ======================================================================= TXT / CSV
+def _leer_texto(ruta: Path):
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return ruta.read_text(encoding=enc), enc
+        except UnicodeDecodeError:
+            continue
+    return ruta.read_text(encoding="utf-8", errors="replace"), "utf-8"
+
+
+def anonimizar_txt(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    texto, enc = _leer_texto(ruta_in)
+    nuevo, _ = an.anonimizar_texto(texto)
+    ruta_out.write_text(nuevo, encoding="utf-8")
+
+
+def anonimizar_csv(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
+    texto, enc = _leer_texto(ruta_in)
+    try:
+        dialecto = csv.Sniffer().sniff(texto[:5000], delimiters=",;\t|")
+    except csv.Error:
+        dialecto = csv.excel
+    filas = list(csv.reader(io.StringIO(texto), dialecto))
+    columnas = {}
+    if filas:
+        for i, v in enumerate(filas[0]):
+            t = _tipo_por_cabecera(v, an.activas)
+            if t:
+                columnas[i] = t
+    salida = io.StringIO()
+    w = csv.writer(salida, dialecto)
+    for n, fila in enumerate(filas):
+        nueva = []
+        for i, v in enumerate(fila):
+            if n > 0 and i in columnas and v.strip():
+                nueva.append(an.etiqueta(columnas[i], v.strip(), contexto=f"Columna «{filas[0][i]}», fila {n + 1}"))
+            else:
+                nueva.append(an.anonimizar_texto(v)[0])
+        w.writerow(nueva)
+    ruta_out.write_text(salida.getvalue(), encoding="utf-8-sig")
+
+
+PROCESADORES = {
+    ".pdf": anonimizar_pdf,
+    ".pptx": anonimizar_pptx,
+    ".odt": anonimizar_odf,
+    ".ods": anonimizar_odf,
+    ".odp": anonimizar_odf,
+    ".eml": anonimizar_eml,
+    ".msg": anonimizar_msg,
+    ".docx": anonimizar_docx,
+    ".xlsx": anonimizar_xlsx,
+    ".xlsm": anonimizar_xlsx,
+    ".txt": anonimizar_txt,
+    ".md": anonimizar_txt,
+    ".csv": anonimizar_csv,
+}
+
+
+def anonimizar_archivo(ruta: Path, carpeta_salida: Path, an: Anonimizador, sufijo="_anonimizado"):
+    """Devuelve (ruta_salida, lista_de_avisos). Con un Restaurador en lugar de un Anonimizador
+    hace la operación inversa (sustituye las etiquetas por los datos reales)."""
+    ruta = Path(ruta)
+    ext = ruta.suffix.lower()
+    if ext not in PROCESADORES:
+        raise ValueError(f"Formato no admitido: {ext}")
+    carpeta_salida.mkdir(parents=True, exist_ok=True)
+    base = ruta.stem
+    for suf in ("_anonimizado", "_restaurado"):
+        if base.endswith(suf):
+            base = base[: -len(suf)]
+    salida = carpeta_salida / f"{base}{sufijo}{'.eml' if ext == '.msg' else ext}"
+    avisos = []
+    an.archivo_actual = ruta.name
+    PROCESADORES[ext](ruta, salida, an, avisos)
+    return salida, avisos
+
+
+# ======================================================================= texto plano para pegar en la IA
+def extraer_texto(ruta: Path) -> str:
+    """Texto legible de un documento (se usa con los ya anonimizados para copiarlos al chat de la IA)."""
+    ruta = Path(ruta)
+    ext = ruta.suffix.lower()
+    if ext == ".pdf":
+        import fitz
+        with fitz.open(ruta) as d:
+            texto = "\n\n".join(p.get_text("text", sort=True).strip() for p in d).strip()
+        texto = re.sub(r"[ \t]{2,}", " ", texto)
+        return re.sub(r"[ \t]+([,.;:)])", r"\1", texto)
+    if ext == ".docx":
+        import docx
+        d = docx.Document(ruta)
+        partes = []
+        cuerpo = d.element.body
+        for hijo in cuerpo.iterchildren():
+            if hijo.tag == f"{{{W_NS}}}p":
+                partes.append("".join(t.text or "" for t in hijo.iter(f"{{{W_NS}}}t")))
+            elif hijo.tag == f"{{{W_NS}}}tbl":
+                for fila in hijo.iter(f"{{{W_NS}}}tr"):
+                    celdas = ["".join(t.text or "" for t in c.iter(f"{{{W_NS}}}t")) for c in fila.iter(f"{{{W_NS}}}tc")]
+                    partes.append(" | ".join(celdas))
+        return "\n".join(partes).strip()
+    if ext in (".xlsx", ".xlsm"):
+        import openpyxl
+        wb = openpyxl.load_workbook(ruta, data_only=False, read_only=True)
+        partes = []
+        for ws in wb.worksheets:
+            partes.append(f"## Hoja: {ws.title}")
+            for fila in ws.iter_rows(values_only=True):
+                if any(v is not None for v in fila):
+                    partes.append(" | ".join("" if v is None else str(v) for v in fila))
+        wb.close()
+        return "\n".join(partes).strip()
+    if ext == ".pptx":
+        from lxml import etree
+        partes = []
+        with zipfile.ZipFile(ruta) as z:
+            nombres = sorted((n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)),
+                             key=lambda n: int(re.findall(r"\d+", n)[-1]))
+            for i, n in enumerate(nombres, 1):
+                raiz = etree.fromstring(z.read(n))
+                partes.append(f"## Diapositiva {i}")
+                for p in raiz.iter(f"{{{A_NS}}}p"):
+                    t = "".join(x.text or "" for x in p.iter(f"{{{A_NS}}}t"))
+                    if t.strip():
+                        partes.append(t)
+        return "\n".join(partes).strip()
+    if ext in (".odt", ".ods", ".odp"):
+        from lxml import etree
+        with zipfile.ZipFile(ruta) as z:
+            raiz = etree.fromstring(z.read("content.xml"))
+        return "\n".join("".join(p.itertext()) for p in raiz.iter(f"{{{TEXT_NS}}}p", f"{{{TEXT_NS}}}h")).strip()
+    if ext == ".eml":
+        from email import policy
+        from email.parser import BytesParser
+        msg = BytesParser(policy=policy.default).parsebytes(ruta.read_bytes())
+        cab = "\n".join(f"{k}: {msg[k]}" for k in ("From", "To", "Cc", "Subject", "Date") if msg[k])
+        cuerpo = msg.get_body(preferencelist=("plain", "html"))
+        texto = cuerpo.get_content() if cuerpo else ""
+        if cuerpo is not None and cuerpo.get_content_type() == "text/html":
+            texto = re.sub(r"<[^>]+>", " ", texto)
+        adjuntos = [p.get_filename() for p in msg.iter_attachments() if p.get_filename()]
+        return (cab + "\n\n" + texto.strip() + ("\n\nAdjuntos: " + ", ".join(adjuntos) if adjuntos else "")).strip()
+    if ext == ".msg":
+        m = msg_a_eml(ruta)
+        cab = "\n".join(f"{k}: {m[k]}" for k in ("From", "To", "Cc", "Subject", "Date") if m[k])
+        cuerpo = m.get_body(preferencelist=("plain", "html"))
+        return (cab + "\n\n" + (cuerpo.get_content() if cuerpo else "")).strip()
+    return _leer_texto(ruta)[0].strip()

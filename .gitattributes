@@ -1,0 +1,7 @@
+* text=auto
+*.bat text eol=crlf
+LEEME.txt text eol=crlf
+*.traineddata binary
+*.ico binary
+*.png binary
+*.iss text eol=crlf

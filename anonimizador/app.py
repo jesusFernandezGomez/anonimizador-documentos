@@ -1,0 +1,1343 @@
+"""Interfaz gráfica del Anonimizador de documentos (Windows, 100 % local)."""
+import copy
+import json
+import re
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+import customtkinter as ctk
+
+from . import __version__
+from .detectores import CATEGORIAS, PERFILES, SECTOR, Anonimizador, DetectorNombresIA, Restaurador, restaurar_texto
+from .comprobacion import comprobar, resumen as resumen_comprobacion
+from .informe import generar_informe
+from .procesadores import FORMATOS, anonimizar_archivo, extraer_texto
+
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+    ctk.set_ctk_parent_class(TkinterDnD.Tk)
+    HAY_DND = True
+except Exception:  # la app funciona igual sin arrastrar y soltar
+    HAY_DND = False
+
+APP = "Anonimizador"
+DATOS = Path(os.environ.get("APPDATA", Path.home())) / "Anonimizador"
+CONFIG = DATOS / "config.json"
+LOG = DATOS / "anonimizador.log"
+CLAVES = DATOS / "claves"
+
+PRIMARIO = ("#2563eb", "#3b82f6")
+PRIMARIO_HOVER = ("#1d4ed8", "#2563eb")
+VERDE = ("#16a34a", "#22c55e")
+TARJETA = ("#ffffff", "#1f2937")
+FONDO = ("#f1f5f9", "#111827")
+TEXTO = ("#111827", "#e5e7eb")
+TEXTO_SUAVE = ("#64748b", "#9ca3af")
+BORDE = ("#cbd5e1", "#374151")
+COLOR_EXT = {".pdf": "#dc2626", ".docx": "#2563eb", ".xlsx": "#16a34a", ".xlsm": "#16a34a",
+             ".csv": "#0d9488", ".txt": "#6b7280", ".md": "#6b7280", ".pptx": "#ea580c", ".odt": "#0284c7",
+             ".ods": "#059669", ".odp": "#c2410c", ".eml": "#7c3aed", ".msg": "#7c3aed"}
+
+
+def recurso(nombre):
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / nombre
+
+
+def cargar_config():
+    try:
+        return json.loads(CONFIG.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def guardar_config(cfg):
+    try:
+        DATOS.mkdir(parents=True, exist_ok=True)
+        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def registrar_error():
+    try:
+        DATOS.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S}\n{traceback.format_exc()}")
+    except Exception:
+        pass
+
+
+def guardar_clave(correspondencias, archivos):
+    """Guarda la tabla de correspondencias en %APPDATA%\\Anonimizador\\claves (fuera de la carpeta de los documentos)."""
+    try:
+        CLAVES.mkdir(parents=True, exist_ok=True)
+        ruta = CLAVES / f"clave_{datetime.now():%Y%m%d_%H%M%S_%f}.json"
+        ruta.write_text(json.dumps({"creado": datetime.now().isoformat(timespec="seconds"), "archivos": archivos,
+                                    "correspondencias": correspondencias}, ensure_ascii=False, indent=2), encoding="utf-8")
+        return ruta
+    except Exception:
+        registrar_error()
+        return None
+
+
+def abrir(ruta):
+    ruta = str(ruta)
+    if sys.platform.startswith("win"):
+        os.startfile(ruta)  # noqa
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", ruta])
+    else:
+        subprocess.Popen(["xdg-open", ruta])
+
+
+def tam_legible(n):
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+def fuente(tam=13, peso="normal"):
+    return ctk.CTkFont(family="Segoe UI", size=tam, weight=peso)
+
+
+def boton_secundario(master, **kw):
+    return ctk.CTkButton(master, fg_color="transparent", border_width=1, border_color=BORDE,
+                         text_color=TEXTO, hover_color=BORDE, **kw)
+
+
+class Tarjeta(ctk.CTkFrame):
+    def __init__(self, master, titulo=None, **kw):
+        super().__init__(master, fg_color=TARJETA, corner_radius=12, border_width=1, border_color=BORDE, **kw)
+        if titulo:
+            ctk.CTkLabel(self, text=titulo, font=fuente(14, "bold"), anchor="w").pack(fill="x", padx=16, pady=(14, 6))
+
+
+class App:
+    def __init__(self):
+        self.cfg = cargar_config()
+        ctk.set_appearance_mode(self.cfg.get("tema", "System"))
+        ctk.set_default_color_theme("blue")
+        self.root = ctk.CTk()
+        if HAY_DND:
+            try:
+                self.root.TkdndVersion = TkinterDnD._require(self.root)
+            except Exception:
+                pass
+        self.root.title(f"{APP} de documentos")
+        self.root.geometry("1100x800")
+        self.root.minsize(960, 680)
+        self.root.configure(fg_color=FONDO)
+        try:
+            self.root.iconbitmap(str(recurso("icono.ico")))
+        except Exception:
+            pass
+
+        self.archivos = []
+        self.cola = queue.Queue()
+        self.ia = None
+        self.an = None
+        self.temporal = None
+        self.salidas = []
+        self.clave = None
+        self.carpeta_salida = self.cfg.get("carpeta_salida", "")
+        self.marcados = {}
+        self.avisos_analisis = []
+        self.pares_finales = []
+
+        self._cabecera()
+        self.tabs = ctk.CTkTabview(self.root, fg_color="transparent", segmented_button_selected_color=PRIMARIO,
+                                   segmented_button_selected_hover_color=PRIMARIO_HOVER, anchor="w")
+        self.tabs.pack(fill="both", expand=True, padx=18, pady=(0, 4))
+        self.tab_anon = self.tabs.add("  Documentos  ")
+        self.tab_texto = self.tabs.add("  Texto rápido  ")
+        self.tab_rest = self.tabs.add("  Restaurar respuesta de la IA  ")
+        try:
+            self.tabs._segmented_button.configure(font=fuente(13, "bold"))
+        except Exception:
+            pass
+
+        self.contenedor = ctk.CTkFrame(self.tab_anon, fg_color="transparent")
+        self.contenedor.pack(fill="both", expand=True)
+        self._paso1()
+        self._paso2()
+        self._paso3()
+        self._pestana_texto()
+        self._pestana_restaurar()
+        self._barra_estado()
+        self.root.bind_all("<Control-o>", lambda e: self.elegir_archivos())
+        self.root.bind_all("<Control-Return>", lambda e: self._accion_principal())
+        self.mostrar(1)
+
+        self.root.protocol("WM_DELETE_WINDOW", self.cerrar)
+        self.root.after(120, self._revisar_cola)
+        threading.Thread(target=lambda: self.cola.put(("ia", DetectorNombresIA())), daemon=True).start()
+        if not self.cfg.get("bienvenida_vista"):
+            self.root.after(600, self.bienvenida)
+
+    # ================================================================ estructura
+    def _cabecera(self):
+        cab = ctk.CTkFrame(self.root, fg_color="transparent")
+        cab.pack(fill="x", padx=24, pady=(16, 4))
+        try:
+            from PIL import Image
+            img = ctk.CTkImage(Image.open(recurso("icono.png")), size=(42, 42))
+            ctk.CTkLabel(cab, image=img, text="").pack(side="left", padx=(0, 12))
+        except Exception:
+            registrar_error()
+        textos = ctk.CTkFrame(cab, fg_color="transparent")
+        textos.pack(side="left")
+        ctk.CTkLabel(textos, text="Anonimizador de documentos", font=fuente(22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(textos, text="Prepara PDF, Word y Excel para subirlos a la IA sin datos personales  ·  100 % local, sin Internet",
+                     font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w")
+        boton_secundario(cab, text="Acerca de", width=90, command=self.acerca_de).pack(side="right")
+        boton_secundario(cab, text="?  Ayuda", width=80, command=self.bienvenida).pack(side="right", padx=(8, 0))
+        tema = ctk.CTkOptionMenu(cab, values=["Sistema", "Claro", "Oscuro"], width=110, command=self.cambiar_tema)
+        tema.set({"System": "Sistema", "Light": "Claro", "Dark": "Oscuro"}.get(self.cfg.get("tema", "System"), "Sistema"))
+        tema.pack(side="right", padx=8)
+
+    def _barra_estado(self):
+        barra = ctk.CTkFrame(self.root, fg_color="transparent", height=28)
+        barra.pack(fill="x", padx=24, pady=(0, 10))
+        self.lbl_estado = ctk.CTkLabel(barra, text="Listo", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
+        self.lbl_estado.pack(side="left")
+        self.lbl_ia = ctk.CTkLabel(barra, text="Cargando IA local de nombres…", font=fuente(12), text_color=TEXTO_SUAVE)
+        self.lbl_ia.pack(side="right")
+        self.barra = ctk.CTkProgressBar(barra, width=220, progress_color=PRIMARIO)
+        self.barra.set(0)
+
+    def mostrar(self, paso):
+        for p in (self.p1, self.p2, self.p3):
+            p.pack_forget()
+        {1: self.p1, 2: self.p2, 3: self.p3}[paso].pack(fill="both", expand=True)
+
+    def estado(self, texto, progreso=None):
+        self.lbl_estado.configure(text=texto)
+        if progreso is None:
+            self.barra.pack_forget()
+        else:
+            self.barra.pack(side="left", padx=12)
+            self.barra.set(progreso)
+
+    # ================================================================ paso 1
+    def _paso1(self):
+        self.p1 = ctk.CTkFrame(self.contenedor, fg_color="transparent")
+        self.p1.grid_columnconfigure(0, weight=1, uniform="c")
+        self.p1.grid_columnconfigure(1, weight=1, uniform="c")
+        self.p1.grid_rowconfigure(0, weight=1)
+
+        izq = Tarjeta(self.p1, "1. Elige los documentos")
+        izq.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        self.zona = ctk.CTkFrame(izq, fg_color=("#eff6ff", "#172554"), corner_radius=12, border_width=2,
+                                 border_color=("#93c5fd", "#1e40af"), height=150, cursor="hand2")
+        self.zona.pack(fill="x", padx=16, pady=(0, 10))
+        self.zona.pack_propagate(False)
+        ctk.CTkLabel(self.zona, text="⇪", font=fuente(34), text_color=PRIMARIO).pack(pady=(18, 0))
+        ctk.CTkLabel(self.zona, text="Arrastra aquí archivos o carpetas" if HAY_DND else "Haz clic para elegir archivos",
+                     font=fuente(15, "bold")).pack()
+        ctk.CTkLabel(self.zona, text="o haz clic para buscarlos  ·  PDF, Word, Excel, PowerPoint, correos y más",
+                     font=fuente(12), text_color=TEXTO_SUAVE).pack()
+        widgets = [self.zona] + list(self.zona.winfo_children())
+        for w in list(widgets):
+            widgets += list(w.winfo_children())
+        for w in widgets:
+            w.bind("<Button-1>", lambda e: self.elegir_archivos())
+            if HAY_DND:
+                try:
+                    w.drop_target_register(DND_FILES)
+                    w.dnd_bind("<<Drop>>", self._soltar)
+                except Exception:
+                    pass
+
+        cab = ctk.CTkFrame(izq, fg_color="transparent")
+        cab.pack(fill="x", padx=16)
+        self.lbl_num = ctk.CTkLabel(cab, text="", font=fuente(12), text_color=TEXTO_SUAVE)
+        self.lbl_num.pack(side="left")
+        ctk.CTkButton(cab, text="Vaciar lista", width=90, height=26, fg_color="transparent", text_color=TEXTO_SUAVE,
+                      hover_color=BORDE, command=self.vaciar).pack(side="right")
+        self.lista = ctk.CTkScrollableFrame(izq, fg_color="transparent")
+        self.lista.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+        self._actualizar_num()
+
+        salida = ctk.CTkFrame(izq, fg_color="transparent")
+        salida.pack(fill="x", padx=16, pady=(0, 14))
+        ctk.CTkLabel(salida, text="Guardar en:", font=fuente(12)).pack(side="left")
+        self.lbl_salida = ctk.CTkLabel(salida, text="", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
+        self.lbl_salida.pack(side="left", padx=6, fill="x", expand=True)
+        ctk.CTkButton(salida, text="Cambiar…", width=80, height=26, command=self.elegir_salida).pack(side="right")
+        self._actualizar_salida()
+
+        marco_der = Tarjeta(self.p1, "2. Qué quieres ocultar")
+        marco_der.grid(row=0, column=1, sticky="nsew")
+        der = ctk.CTkScrollableFrame(marco_der, fg_color="transparent")
+        der.pack(fill="both", expand=True, padx=(0, 4), pady=(0, 8))
+        fila_perfil = ctk.CTkFrame(der, fg_color="transparent")
+        fila_perfil.pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkLabel(fila_perfil, text="Perfil:", font=fuente(12, "bold")).pack(side="left")
+        self.perfil = ctk.CTkSegmentedButton(fila_perfil, values=list(PERFILES) + ["Personalizado"], font=fuente(12),
+                                             selected_color=PRIMARIO, command=self.aplicar_perfil)
+        self.perfil.set(self.cfg.get("perfil", "General"))
+        self.perfil.pack(side="left", padx=8, fill="x", expand=True)
+        cajas = ctk.CTkFrame(der, fg_color="transparent")
+        cajas.pack(fill="x", padx=10)
+        guardadas = self.cfg.get("categorias", {})
+        self.vars = {}
+        generales = [k for k in CATEGORIAS if k not in SECTOR]
+        sectoriales = [k for k in CATEGORIAS if k in SECTOR]
+        fila = 0
+        for grupo, claves in (("", generales), ("Datos de sector", sectoriales)):
+            if grupo:
+                ctk.CTkLabel(cajas, text=grupo, font=fuente(11, "bold"), text_color=TEXTO_SUAVE).grid(
+                    row=fila, column=0, columnspan=2, sticky="w", pady=(8, 0))
+                fila += 1
+            for i, clave in enumerate(claves):
+                _, desc, defecto = CATEGORIAS[clave]
+                v = tk.BooleanVar(value=guardadas.get(clave, defecto))
+                self.vars[clave] = v
+                ctk.CTkCheckBox(cajas, text=desc, variable=v,
+                                font=fuente(12), checkbox_width=18, checkbox_height=18,
+                                command=lambda: self.perfil.set("Personalizado")
+                                ).grid(row=fila + i // 2, column=i % 2, sticky="w", padx=(0, 10), pady=2)
+            fila += (len(claves) + 1) // 2
+
+        self.var_ia = tk.BooleanVar(value=self.cfg.get("usar_ia", True))
+        self.sw_ia = ctk.CTkSwitch(der, text="IA local para nombres (más precisa)", variable=self.var_ia,
+                                   font=fuente(12), state="disabled")
+        self.sw_ia.pack(anchor="w", padx=10, pady=(10, 2))
+
+        ctk.CTkLabel(der, text="Cómo sustituir los datos", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
+        self.modo = ctk.CTkSegmentedButton(der, values=["Etiquetas [PERSONA_1]", "Tachado ████"],
+                                           selected_color=PRIMARIO, font=fuente(12))
+        self.modo.set("Tachado ████" if self.cfg.get("modo") == "tachado" else "Etiquetas [PERSONA_1]")
+        self.modo.pack(fill="x", padx=10)
+        ctk.CTkLabel(der, text="Con etiquetas la IA entiende quién es quién y luego puedes recuperar los datos reales.",
+                     font=fuente(11), text_color=TEXTO_SUAVE, wraplength=340, justify="left", anchor="w"
+                     ).pack(fill="x", padx=10, pady=(2, 0))
+
+        ctk.CTkLabel(der, text="Fotos, firmas e imágenes", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
+        self.img_modo = ctk.CTkSegmentedButton(der, values=["Solo con datos", "Todas", "No tocar"],
+                                               selected_color=PRIMARIO, font=fuente(12))
+        self.img_modo.set({"auto": "Solo con datos", "todas": "Todas", "no": "No tocar"}[self.cfg.get("imagenes", "auto")])
+        self.img_modo.pack(fill="x", padx=10)
+        ctk.CTkLabel(der, text="«Solo con datos» tapa las fotos con caras, las firmas y las imágenes con texto personal "
+                     "(p. ej. un DNI escaneado).", font=fuente(11), text_color=TEXTO_SUAVE, wraplength=340,
+                     justify="left", anchor="w").pack(fill="x", padx=10, pady=(2, 0))
+        self.var_ocr = tk.BooleanVar(value=self.cfg.get("ocr", True))
+        ctk.CTkSwitch(der, text="Leer PDF escaneados con OCR local", variable=self.var_ocr, font=fuente(12)
+                      ).pack(anchor="w", padx=10, pady=(8, 2))
+        self.var_limpiar = tk.BooleanVar(value=self.cfg.get("limpiar", True))
+        ctk.CTkSwitch(der, text="Eliminar datos ocultos (comentarios, cambios, hojas y texto ocultos)",
+                      variable=self.var_limpiar, font=fuente(12)).pack(anchor="w", padx=10, pady=2)
+        self.var_comprobar = tk.BooleanVar(value=self.cfg.get("comprobar", True))
+        ctk.CTkSwitch(der, text="Comprobación final antes de dar por terminado", variable=self.var_comprobar,
+                      font=fuente(12)).pack(anchor="w", padx=10, pady=2)
+        self.var_informe = tk.BooleanVar(value=self.cfg.get("informe", True))
+        ctk.CTkSwitch(der, text="Crear informe de anonimización en PDF (RGPD)", variable=self.var_informe, font=fuente(12)
+                      ).pack(anchor="w", padx=10, pady=2)
+
+        ctk.CTkLabel(der, text="Ocultar siempre (una por línea o separadas por comas)", font=fuente(12, "bold"),
+                     anchor="w").pack(fill="x", padx=10, pady=(10, 2))
+        self.txt_pers = ctk.CTkTextbox(der, height=60, font=fuente(12), border_width=1, border_color=BORDE)
+        self.txt_pers.insert("1.0", self.cfg.get("personalizadas", ""))
+        self.txt_pers.pack(fill="x", padx=10)
+        ctk.CTkLabel(der, text="No ocultar nunca", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(8, 2))
+        self.ent_excl = ctk.CTkEntry(der, font=fuente(12), placeholder_text="p. ej. Madrid, Banco Santander")
+        if self.cfg.get("excluidas"):
+            self.ent_excl.insert(0, self.cfg["excluidas"])
+        self.ent_excl.pack(fill="x", padx=10, pady=(0, 14))
+
+        pie = ctk.CTkFrame(self.p1, fg_color="transparent")
+        pie.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        self.btn_analizar = ctk.CTkButton(pie, text="Analizar documentos  →", height=46, font=fuente(15, "bold"),
+                                          fg_color=PRIMARIO, hover_color=PRIMARIO_HOVER, command=self.analizar)
+        self.btn_analizar.pack(side="right")
+        ctk.CTkLabel(pie, text="Podrás revisar todo lo detectado antes de guardar.", font=fuente(12),
+                     text_color=TEXTO_SUAVE).pack(side="right", padx=14)
+
+    def _fila_archivo(self, ruta: Path, contenedor=None, boton=True):
+        fila = ctk.CTkFrame(contenedor or self.lista, fg_color=("#f8fafc", "#273244"), corner_radius=8)
+        fila.pack(fill="x", pady=3, padx=4)
+        ext = ruta.suffix.lower()
+        ctk.CTkLabel(fila, text=ext[1:].upper(), width=48, height=24, corner_radius=6, fg_color=COLOR_EXT.get(ext, "#6b7280"),
+                     text_color="white", font=fuente(11, "bold")).pack(side="left", padx=8, pady=6)
+        try:
+            tam = tam_legible(ruta.stat().st_size)
+        except OSError:
+            tam = ""
+        ctk.CTkLabel(fila, text=ruta.name, font=fuente(12), anchor="w").pack(side="left", fill="x", expand=True)
+        if boton:
+            ctk.CTkButton(fila, text="✕", width=28, height=24, fg_color="transparent", text_color=TEXTO_SUAVE,
+                          hover_color=("#fee2e2", "#7f1d1d"), command=lambda: self.quitar(ruta, fila)).pack(side="right", padx=6)
+        else:
+            ctk.CTkButton(fila, text="Abrir", width=70, height=26, command=lambda: abrir(ruta)).pack(side="right", padx=8)
+        ctk.CTkLabel(fila, text=tam, font=fuente(11), text_color=TEXTO_SUAVE).pack(side="right", padx=8)
+
+    def _actualizar_num(self):
+        n = len(self.archivos)
+        self.lbl_num.configure(text="Todavía no has añadido archivos" if n == 0 else
+                               f"{n} archivo{'s' if n != 1 else ''} en la lista")
+
+    def _actualizar_salida(self):
+        self.lbl_salida.configure(text=self.carpeta_salida or "carpeta «Anonimizados» junto a cada archivo")
+
+    # ================================================================ paso 2
+    def _paso2(self):
+        self.p2 = ctk.CTkFrame(self.contenedor, fg_color="transparent")
+        t = Tarjeta(self.p2)
+        t.pack(fill="both", expand=True)
+        cab = ctk.CTkFrame(t, fg_color="transparent")
+        cab.pack(fill="x", padx=16, pady=(14, 4))
+        ctk.CTkLabel(cab, text="3. Revisa lo que se va a ocultar", font=fuente(16, "bold")).pack(anchor="w")
+        self.lbl_resumen = ctk.CTkLabel(cab, text="", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w", justify="left")
+        self.lbl_resumen.pack(anchor="w")
+
+        filtros = ctk.CTkFrame(t, fg_color="transparent")
+        filtros.pack(fill="x", padx=16, pady=6)
+        self.ent_buscar = ctk.CTkEntry(filtros, placeholder_text="Buscar…", width=200, font=fuente(12))
+        self.ent_buscar.pack(side="left")
+        self.ent_buscar.bind("<KeyRelease>", lambda e: self._rellenar_tabla())
+        self.filtro_tipo = ctk.CTkOptionMenu(filtros, values=["Todos los tipos"], width=180,
+                                             command=lambda _: self._rellenar_tabla())
+        self.filtro_tipo.pack(side="left", padx=8)
+        ctk.CTkButton(filtros, text="Marcar todo", width=100, command=lambda: self._marcar_todo(True)).pack(side="left", padx=(8, 4))
+        boton_secundario(filtros, text="Desmarcar todo", width=110, command=lambda: self._marcar_todo(False)).pack(side="left")
+        self.ent_anadir = ctk.CTkEntry(filtros, placeholder_text="¿Falta algo? Escribe el dato…", width=220, font=fuente(12))
+        self.ent_anadir.pack(side="right")
+        self.ent_anadir.bind("<Return>", lambda e: self.anadir_dato())
+        ctk.CTkButton(filtros, text="+ Añadir", width=80, command=self.anadir_dato).pack(side="right", padx=6)
+
+        marco = ctk.CTkFrame(t, fg_color="transparent")
+        marco.pack(fill="both", expand=True, padx=16, pady=(4, 8))
+        cols = ("ok", "tipo", "dato", "sust", "veces", "archivos")
+        self.tabla = ttk.Treeview(marco, columns=cols, show="headings", style="Rev.Treeview", selectmode="browse")
+        for c, txt, ancho, st in (("ok", "Ocultar", 70, False), ("tipo", "Tipo", 185, False), ("dato", "Dato detectado", 300, True),
+                                  ("sust", "Se sustituye por", 150, False), ("veces", "Veces", 60, False),
+                                  ("archivos", "Archivo(s)", 220, True)):
+            self.tabla.heading(c, text=txt)
+            self.tabla.column(c, width=ancho, stretch=st, anchor="center" if c in ("ok", "veces") else "w")
+        sb = ctk.CTkScrollbar(marco, command=self.tabla.yview)
+        self.tabla.configure(yscrollcommand=sb.set)
+        self.tabla.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tabla.bind("<Button-1>", self._clic_tabla)
+        self.tabla.bind("<space>", self._espacio_tabla)
+        self.tabla.bind("<<TreeviewSelect>>", self._mostrar_contexto)
+        self._estilo_tabla()
+        self.lbl_contexto = ctk.CTkLabel(t, text="Selecciona una fila para ver dónde aparece el dato.", font=fuente(12),
+                                         fg_color=("#f8fafc", "#273244"), corner_radius=8, anchor="w", justify="left",
+                                         wraplength=980, text_color=TEXTO)
+        self.lbl_contexto.pack(fill="x", padx=16, pady=(0, 6), ipady=8, ipadx=8)
+        ctk.CTkLabel(t, text="Haz clic en una fila para marcarla o desmarcarla (o usa la barra espaciadora). "
+                     "Lo desmarcado se deja tal cual en el documento.",
+                     font=fuente(11), text_color=TEXTO_SUAVE).pack(anchor="w", padx=16, pady=(0, 12))
+
+        pie = ctk.CTkFrame(self.p2, fg_color="transparent")
+        pie.pack(fill="x", pady=(12, 0))
+        boton_secundario(pie, text="←  Volver", height=46, width=120, font=fuente(14), command=self.volver).pack(side="left")
+        boton_secundario(pie, text="👁  Vista previa antes / después", height=46, width=250, font=fuente(14),
+                         command=self.vista_previa_revision).pack(side="left", padx=10)
+        self.btn_guardar = ctk.CTkButton(pie, text="Guardar documentos anonimizados  ✓", height=46, font=fuente(15, "bold"),
+                                         fg_color=VERDE, hover_color=("#15803d", "#16a34a"), command=self.guardar)
+        self.btn_guardar.pack(side="right")
+
+    def _estilo_tabla(self):
+        oscuro = ctk.get_appearance_mode() == "Dark"
+        st = ttk.Style()
+        try:
+            st.theme_use("clam")
+        except tk.TclError:
+            pass
+        fondo, texto, cab, sel = ("#1f2937", "#e5e7eb", "#374151", "#1e3a8a") if oscuro else ("#ffffff", "#111827", "#f1f5f9", "#dbeafe")
+        st.configure("Rev.Treeview", background=fondo, fieldbackground=fondo, foreground=texto, rowheight=30,
+                     font=("Segoe UI", 10), borderwidth=0)
+        st.configure("Rev.Treeview.Heading", background=cab, foreground=texto, font=("Segoe UI", 10, "bold"),
+                     relief="flat", padding=6)
+        st.map("Rev.Treeview", background=[("selected", sel)], foreground=[("selected", texto)])
+        self.tabla.tag_configure("par", background="#243040" if oscuro else "#f8fafc")
+        self.tabla.tag_configure("off", foreground="#9ca3af")
+
+    # ================================================================ paso 3
+    def _paso3(self):
+        self.p3 = ctk.CTkFrame(self.contenedor, fg_color="transparent")
+        t = Tarjeta(self.p3)
+        t.pack(fill="both", expand=True)
+        ctk.CTkLabel(t, text="✓", font=fuente(56, "bold"), text_color=VERDE).pack(pady=(22, 0))
+        ctk.CTkLabel(t, text="Documentos anonimizados", font=fuente(20, "bold")).pack()
+        self.lbl_fin = ctk.CTkLabel(t, text="", font=fuente(13), text_color=TEXTO_SUAVE, justify="center")
+        self.lbl_fin.pack(pady=(4, 10))
+        self.lista_fin = ctk.CTkScrollableFrame(t, fg_color="transparent", height=170)
+        self.lista_fin.pack(fill="both", expand=True, padx=60)
+        self.marco_comprob = ctk.CTkFrame(t, corner_radius=8, fg_color="transparent")
+        self.aviso_clave = ctk.CTkLabel(t, text="", font=fuente(12), corner_radius=8, fg_color=("#fef3c7", "#422006"),
+                                        text_color=("#92400e", "#fcd34d"), justify="left", wraplength=820)
+        self.lbl_avisos = ctk.CTkLabel(t, text="", font=fuente(12), text_color=("#b45309", "#fbbf24"), justify="left",
+                                       wraplength=820)
+        bots = ctk.CTkFrame(t, fg_color="transparent")
+        # botones y avisos abajo, empaquetados antes que la lista: si falta sitio, se encoge la lista
+        bots.pack(side="bottom", pady=(10, 22), before=self.lista_fin._parent_frame)
+        self.lbl_avisos.pack(side="bottom", padx=60, pady=(8, 0), before=self.lista_fin._parent_frame)
+        ctk.CTkButton(bots, text="📋  Copiar texto para la IA", height=42, width=230, font=fuente(14, "bold"), fg_color=VERDE,
+                      hover_color=("#15803d", "#16a34a"), command=self.copiar_para_ia).pack(side="left", padx=6)
+        boton_secundario(bots, text="👁  Comparar", height=42, width=130, font=fuente(14),
+                         command=lambda: self.ventana_previa(self.pares_finales)).pack(side="left", padx=6)
+        boton_secundario(bots, text="Ver informe", height=42, width=130, font=fuente(14),
+                         command=lambda: getattr(self, "informe", None) and abrir(self.informe)).pack(side="left", padx=6)
+        ctk.CTkButton(bots, text="Abrir carpeta", height=42, width=150, font=fuente(14, "bold"), fg_color=PRIMARIO,
+                      hover_color=PRIMARIO_HOVER, command=lambda: self.salidas and abrir(self.salidas[0].parent)).pack(side="left", padx=6)
+        boton_secundario(bots, text="Anonimizar otros archivos", height=42, width=210, font=fuente(14),
+                         command=self.nuevo).pack(side="left", padx=6)
+
+    # ================================================================ vista previa antes / después
+    def vista_previa_revision(self):
+        """Genera (con las marcas actuales de la revisión) una copia temporal para comparar."""
+        if not self.an or not self.archivos:
+            return
+        self._aplicar_marcas()
+        self.ventana_previa([(r, None) for r in self.archivos])
+
+    def ventana_previa(self, pares):
+        if not pares:
+            return
+        v = ctk.CTkToplevel(self.root)
+        v.title("Vista previa: antes y después")
+        self.root.update_idletasks()
+        v.geometry(f"1180x760+{self.root.winfo_rootx() + 20}+{self.root.winfo_rooty() + 10}")
+        v.transient(self.root)
+        self.previa = {"ventana": v, "pares": list(pares), "pagina": 0, "imgs": []}
+        barra = ctk.CTkFrame(v, fg_color="transparent")
+        barra.pack(fill="x", padx=14, pady=(12, 6))
+        ctk.CTkLabel(barra, text="Archivo:", font=fuente(12, "bold")).pack(side="left")
+        nombres = [o.name for o, _ in pares]
+        self.previa["menu"] = ctk.CTkOptionMenu(barra, values=nombres, width=360, dynamic_resizing=False,
+                                                command=lambda n: self._cargar_previa(nombres.index(n)))
+        self.previa["menu"].pack(side="left", padx=8)
+        self.previa["lbl_pag"] = ctk.CTkLabel(barra, text="", font=fuente(12))
+        ctk.CTkButton(barra, text="▶", width=36, command=lambda: self._pagina_previa(1)).pack(side="right")
+        self.previa["lbl_pag"].pack(side="right", padx=8)
+        ctk.CTkButton(barra, text="◀", width=36, command=lambda: self._pagina_previa(-1)).pack(side="right")
+        cuerpo = ctk.CTkFrame(v, fg_color="transparent")
+        cuerpo.pack(fill="both", expand=True, padx=14, pady=(0, 6))
+        cuerpo.grid_columnconfigure((0, 1), weight=1, uniform="p")
+        cuerpo.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(cuerpo, text="ANTES  ·  original", font=fuente(13, "bold"), text_color=("#b91c1c", "#f87171")
+                     ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        ctk.CTkLabel(cuerpo, text="DESPUÉS  ·  anonimizado", font=fuente(13, "bold"), text_color=VERDE
+                     ).grid(row=0, column=1, sticky="w", padx=(10, 0), pady=(0, 4))
+        self.previa["izq"] = ctk.CTkFrame(cuerpo, fg_color=TARJETA, corner_radius=10, border_width=1, border_color=BORDE)
+        self.previa["der"] = ctk.CTkFrame(cuerpo, fg_color=TARJETA, corner_radius=10, border_width=1, border_color=BORDE)
+        self.previa["izq"].grid(row=1, column=0, sticky="nsew")
+        self.previa["der"].grid(row=1, column=1, sticky="nsew", padx=(10, 0))
+        self.previa["nota"] = ctk.CTkLabel(v, text="", font=fuente(11), text_color=TEXTO_SUAVE, anchor="w")
+        self.previa["nota"].pack(fill="x", padx=16, pady=(0, 10))
+        v.bind("<Left>", lambda e: self._pagina_previa(-1))
+        v.bind("<Right>", lambda e: self._pagina_previa(1))
+        self._cargar_previa(0)
+
+    def _cargar_previa(self, indice):
+        pv = self.previa
+        pv["indice"], pv["pagina"] = indice, 0
+        original, anon = pv["pares"][indice]
+        pv["menu"].set(original.name)
+        for lado in ("izq", "der"):
+            for w in pv[lado].winfo_children():
+                w.destroy()
+        ctk.CTkLabel(pv["der"], text="Generando vista previa…", font=fuente(13), text_color=TEXTO_SUAVE).pack(expand=True)
+        if anon is not None and Path(anon).exists():
+            self._mostrar_previa(indice, original, anon)
+            return
+
+        def trabajo():
+            try:
+                an = copy.copy(self.an)
+                an.estadisticas, an.ocurrencias, an.archivos_de, an.avisos_info = {}, {}, {}, []
+                destino = (self.temporal or Path(tempfile.mkdtemp(prefix="anonimizador_"))) / "previa" / str(indice)
+                salida, _ = anonimizar_archivo(original, destino, an)
+                self.cola.put(("previa", (indice, original, salida)))
+            except Exception as e:
+                registrar_error()
+                self.cola.put(("previa", (indice, original, e)))
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _mostrar_previa(self, indice, original, anon):
+        pv = getattr(self, "previa", None)
+        if not pv or not pv["ventana"].winfo_exists() or pv.get("indice") != indice:
+            return
+        if isinstance(anon, Exception):
+            for w in pv["der"].winfo_children():
+                w.destroy()
+            ctk.CTkLabel(pv["der"], text=f"No se pudo generar la vista previa:\n{anon}", font=fuente(12)).pack(expand=True)
+            return
+        pv["pares"][indice] = (original, anon)
+        pv["actual"] = (Path(original), Path(anon))
+        if Path(original).suffix.lower() == ".pdf":
+            import fitz
+            with fitz.open(original) as d:
+                pv["n_paginas"] = len(d)
+            pv["nota"].configure(text="Las zonas grises son los datos eliminados. Usa ◀ ▶ (o las flechas del teclado) para cambiar de página.")
+            self._dibujar_pdf()
+        else:
+            pv["n_paginas"] = 1
+            pv["lbl_pag"].configure(text="")
+            pv["nota"].configure(text="Vista como texto: en rojo los datos originales y en verde su sustitución. "
+                                      "Las imágenes tapadas se ven al abrir el archivo.")
+            self._dibujar_texto()
+
+    def _pagina_previa(self, delta):
+        pv = getattr(self, "previa", None)
+        if not pv or "actual" not in pv or pv.get("n_paginas", 1) <= 1:
+            return
+        pv["pagina"] = max(0, min(pv["n_paginas"] - 1, pv["pagina"] + delta))
+        self._dibujar_pdf()
+
+    def _dibujar_pdf(self):
+        import fitz
+        from PIL import Image
+        pv = self.previa
+        pv["lbl_pag"].configure(text=f"Página {pv['pagina'] + 1} de {pv['n_paginas']}")
+        pv["imgs"] = []
+        pv["ventana"].update_idletasks()
+        alto = max(400, pv["izq"].winfo_height() - 24)
+        ancho = max(400, pv["izq"].winfo_width() - 24)
+        for lado, ruta in (("izq", pv["actual"][0]), ("der", pv["actual"][1])):
+            for w in pv[lado].winfo_children():
+                w.destroy()
+            try:
+                with fitz.open(ruta) as d:
+                    if pv["pagina"] >= len(d):
+                        continue
+                    p = d[pv["pagina"]]
+                    escala = min(alto / p.rect.height, ancho / p.rect.width)
+                    pix = p.get_pixmap(matrix=fitz.Matrix(escala * 1.5, escala * 1.5))
+                    img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                ci = ctk.CTkImage(img, size=(int(pix.width / 1.5), int(pix.height / 1.5)))
+                pv["imgs"].append(ci)
+                ctk.CTkLabel(pv[lado], image=ci, text="").pack(expand=True, pady=8)
+            except Exception as e:
+                ctk.CTkLabel(pv[lado], text=f"No se puede mostrar: {e}", font=fuente(12)).pack(expand=True)
+
+    def _dibujar_texto(self):
+        pv = self.previa
+        original, anon = pv["actual"]
+        try:
+            t_orig, t_anon = extraer_texto(original), extraer_texto(anon)
+        except Exception as e:
+            t_orig, t_anon = f"No se puede mostrar: {e}", ""
+        cajas = {}
+        for lado, texto in (("izq", t_orig), ("der", t_anon)):
+            for w in pv[lado].winfo_children():
+                w.destroy()
+            caja = ctk.CTkTextbox(pv[lado], font=fuente(12), wrap="word", fg_color="transparent")
+            caja.pack(fill="both", expand=True, padx=6, pady=6)
+            caja.insert("1.0", texto[:200000])
+            cajas[lado] = caja
+        cajas["izq"].tag_config("dato", background="#fecaca", foreground="#7f1d1d")
+        cajas["der"].tag_config("dato", background="#bbf7d0", foreground="#14532d")
+        for m in re.finditer(r"\[[A-Z_]+_\d+\]|█{3,}", t_anon[:200000]):
+            cajas["der"].tag_add("dato", f"1.0+{m.start()}c", f"1.0+{m.end()}c")
+        valores = sorted({o for e, o in self.an.originales.items() if self.an.tipo_de.get(e) != "IMAGEN"}, key=len, reverse=True)[:400]
+        bajo = t_orig[:200000].lower()
+        for val in valores:
+            if len(val) < 2:
+                continue
+            ini = bajo.find(val.lower())
+            while ini >= 0:
+                cajas["izq"].tag_add("dato", f"1.0+{ini}c", f"1.0+{ini + len(val)}c")
+                ini = bajo.find(val.lower(), ini + len(val))
+        for c in cajas.values():
+            c.configure(state="disabled")
+
+    # ================================================================ texto rápido
+    def _pestana_texto(self):
+        t = Tarjeta(self.tab_texto)
+        t.pack(fill="both", expand=True)
+        ctk.CTkLabel(t, text="Anonimiza un texto y pégalo directamente en el chat de la IA", font=fuente(16, "bold")
+                     ).pack(anchor="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(t, text="Ideal para correos, mensajes o fragmentos. Usa los mismos ajustes que la pestaña Documentos. "
+                     "Atajo: Ctrl+Intro.", font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w", padx=16, pady=(0, 10))
+        cuerpo = ctk.CTkFrame(t, fg_color="transparent")
+        cuerpo.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        cuerpo.grid_columnconfigure((0, 2), weight=1)
+        cuerpo.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(cuerpo, text="Texto original", font=fuente(12, "bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(cuerpo, text="Texto anonimizado (listo para la IA)", font=fuente(12, "bold")).grid(row=0, column=2, sticky="w")
+        self.txt_rapido_in = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word")
+        self.txt_rapido_in.grid(row=1, column=0, sticky="nsew")
+        medio = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        medio.grid(row=1, column=1, padx=10)
+        ctk.CTkButton(medio, text="Anonimizar  →", height=42, width=150, font=fuente(14, "bold"),
+                      command=self.anonimizar_texto_rapido).pack(pady=4)
+        boton_secundario(medio, text="Pegar", width=150, command=lambda: self._pegar_en(self.txt_rapido_in)).pack(pady=4)
+        ctk.CTkButton(medio, text="📋  Copiar resultado", width=150, fg_color=VERDE, hover_color=("#15803d", "#16a34a"),
+                      command=lambda: self._copiar_de(self.txt_rapido_out)).pack(pady=4)
+        boton_secundario(medio, text="Borrar", width=150, command=lambda: (self.txt_rapido_in.delete("1.0", "end"),
+                                                                           self.txt_rapido_out.delete("1.0", "end"))).pack(pady=4)
+        self.txt_rapido_out = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word",
+                                             fg_color=("#eff6ff", "#172554"))
+        self.txt_rapido_out.grid(row=1, column=2, sticky="nsew")
+        self.lbl_rapido = ctk.CTkLabel(cuerpo, text="", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
+        self.lbl_rapido.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
+    def anonimizar_texto_rapido(self):
+        texto = self.txt_rapido_in.get("1.0", "end-1c")
+        if not texto.strip():
+            return
+        self._guardar_preferencias()
+        activas = {k for k, v in self.vars.items() if v.get()}
+        ia = self.ia if (self.var_ia.get() and self.ia is not None and self.ia.disponible) else None
+        an = self._nuevo_anonimizador()
+        resultado, hs = an.anonimizar_texto(texto)
+        self.txt_rapido_out.delete("1.0", "end")
+        self.txt_rapido_out.insert("1.0", resultado)
+        msg = f"{len(hs)} datos ocultados."
+        if an.modo == "etiqueta" and an.correspondencias_usadas():
+            clave = guardar_clave(an.correspondencias_usadas(), ["Texto rápido: " + " ".join(texto.split())[:40] + "…"])
+            if clave:
+                self._registrar_clave(clave)
+                msg += " Cuando la IA responda, usa la pestaña «Restaurar» para recuperar los datos reales."
+        self.lbl_rapido.configure(text=msg)
+
+    def _pegar_en(self, caja):
+        try:
+            caja.insert("end", self.root.clipboard_get())
+        except tk.TclError:
+            pass
+
+    def _copiar_de(self, caja):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(caja.get("1.0", "end-1c"))
+        self.estado("Copiado al portapapeles. Pégalo en la IA con Ctrl+V.")
+
+    # ================================================================ bienvenida
+    def bienvenida(self):
+        v = ctk.CTkToplevel(self.root)
+        v.title("Cómo funciona")
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - 560) // 2)
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - 470) // 3)
+        v.geometry(f"560x470+{x}+{y}")
+        v.resizable(False, False)
+        v.transient(self.root)
+        v.after(50, v.grab_set)
+        ctk.CTkLabel(v, text="Bienvenido al Anonimizador", font=fuente(20, "bold")).pack(pady=(22, 2))
+        ctk.CTkLabel(v, text="Todo se hace en tu PC. Ningún documento sale de tu equipo.", font=fuente(12),
+                     text_color=TEXTO_SUAVE).pack(pady=(0, 14))
+        pasos = [
+            ("1", "Arrastra tus documentos", "PDF, Word, Excel, CSV o TXT. También carpetas enteras, o usa clic derecho "
+                                              "> Enviar a > Anonimizador en el Explorador."),
+            ("2", "Revisa lo detectado", "Verás cada nombre, DNI, teléfono… y dónde aparece. Desmarca lo que no "
+                                         "quieras ocultar o añade lo que falte."),
+            ("3", "Guarda y súbelo a la IA", "Sube los archivos «_anonimizado» o pulsa «Copiar texto para la IA» y pégalo en el chat."),
+            ("4", "Recupera los datos reales", "Pega la respuesta de la IA en «Restaurar» y verás otra vez los nombres reales."),
+        ]
+        for num, tit, desc in pasos:
+            f = ctk.CTkFrame(v, fg_color="transparent")
+            f.pack(fill="x", padx=28, pady=6)
+            ctk.CTkLabel(f, text=num, width=34, height=34, corner_radius=17, fg_color=PRIMARIO, text_color="white",
+                         font=fuente(14, "bold")).pack(side="left", anchor="n")
+            tx = ctk.CTkFrame(f, fg_color="transparent")
+            tx.pack(side="left", fill="x", expand=True, padx=12)
+            ctk.CTkLabel(tx, text=tit, font=fuente(13, "bold"), anchor="w").pack(fill="x")
+            ctk.CTkLabel(tx, text=desc, font=fuente(12), text_color=TEXTO_SUAVE, anchor="w", justify="left",
+                         wraplength=430).pack(fill="x")
+
+        def cerrar():
+            self.cfg["bienvenida_vista"] = True
+            guardar_config(self.cfg)
+            v.destroy()
+        ctk.CTkButton(v, text="Empezar", height=40, width=160, font=fuente(14, "bold"), command=cerrar).pack(pady=16)
+        v.protocol("WM_DELETE_WINDOW", cerrar)
+
+    # ================================================================ restaurar
+    def _pestana_restaurar(self):
+        t = Tarjeta(self.tab_rest)
+        t.pack(fill="both", expand=True)
+        ctk.CTkLabel(t, text="Devuelve los datos reales a la respuesta de la IA", font=fuente(16, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(t, text="Pega la respuesta que contiene etiquetas como [PERSONA_1] o [DNI_2] y pulsa Restaurar, "
+                     "o restaura directamente un archivo (Word, Excel, PDF, TXT) que te haya devuelto la IA.",
+                     font=fuente(12), text_color=TEXTO_SUAVE, wraplength=980, justify="left").pack(anchor="w", padx=16)
+        fila = ctk.CTkFrame(t, fg_color="transparent")
+        fila.pack(fill="x", padx=16, pady=10)
+        ctk.CTkLabel(fila, text="Usar la clave de:", font=fuente(12)).pack(side="left")
+        self.var_clave_rest = tk.StringVar(value=self.cfg.get("ultima_clave", ""))
+        self.menu_claves = ctk.CTkOptionMenu(fila, values=["(no hay claves todavía)"], width=520, font=fuente(12),
+                                             dynamic_resizing=False, command=self._elegir_clave_menu)
+        self.menu_claves.pack(side="left", padx=8)
+        boton_secundario(fila, text="Otra clave…", width=100, command=self.elegir_clave).pack(side="left")
+        ctk.CTkButton(fila, text="📄  Restaurar un archivo…", width=190, command=self.restaurar_archivos).pack(side="right")
+        self._refrescar_claves()
+
+        cuerpo = ctk.CTkFrame(t, fg_color="transparent")
+        cuerpo.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        cuerpo.grid_columnconfigure((0, 2), weight=1)
+        cuerpo.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(cuerpo, text="Respuesta de la IA", font=fuente(12, "bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(cuerpo, text="Con los datos reales", font=fuente(12, "bold")).grid(row=0, column=2, sticky="w")
+        self.txt_in = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word")
+        self.txt_in.grid(row=1, column=0, sticky="nsew")
+        medio = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        medio.grid(row=1, column=1, padx=10)
+        ctk.CTkButton(medio, text="Restaurar  →", height=42, width=130, font=fuente(14, "bold"), command=self.restaurar).pack(pady=4)
+        boton_secundario(medio, text="Pegar", width=130, command=self.pegar).pack(pady=4)
+        boton_secundario(medio, text="Copiar resultado", width=130, command=self.copiar).pack(pady=4)
+        self.txt_out = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word",
+                                      fg_color=("#f0fdf4", "#052e16"))
+        self.txt_out.grid(row=1, column=2, sticky="nsew")
+
+    # ================================================================ acciones paso 1
+    def _soltar(self, evento):
+        self.agregar(self.root.tk.splitlist(evento.data))
+
+    def elegir_archivos(self):
+        rutas = filedialog.askopenfilenames(
+            title="Elige los documentos",
+            filetypes=[("Documentos", " ".join("*" + e for e in FORMATOS)), ("Todos los archivos", "*.*")])
+        self.agregar(rutas)
+
+    def agregar(self, rutas):
+        ignorados = 0
+        for r in rutas:
+            p = Path(r)
+            if p.is_dir():
+                self.agregar([str(x) for x in sorted(p.rglob("*")) if x.suffix.lower() in FORMATOS and "Anonimizados" not in x.parts])
+                continue
+            if p.suffix.lower() not in FORMATOS:
+                ignorados += 1
+                continue
+            if p.stem.endswith("_anonimizado") or p.name.startswith("~$") or p in self.archivos:
+                continue
+            self.archivos.append(p)
+            self._fila_archivo(p)
+        self._actualizar_num()
+        if ignorados:
+            self.estado(f"Se han ignorado {ignorados} archivo(s) con formato no admitido.")
+
+    def quitar(self, ruta, fila):
+        if ruta in self.archivos:
+            self.archivos.remove(ruta)
+        fila.destroy()
+        self._actualizar_num()
+
+    def vaciar(self):
+        self.archivos.clear()
+        for w in self.lista.winfo_children():
+            w.destroy()
+        self._actualizar_num()
+
+    def elegir_salida(self):
+        r = filedialog.askdirectory(title="Carpeta donde guardar los documentos anonimizados")
+        self.carpeta_salida = r or ""
+        self._actualizar_salida()
+
+    def _personalizadas(self):
+        bruto = self.txt_pers.get("1.0", "end").replace("\n", ",")
+        return [x.strip() for x in bruto.split(",") if x.strip()]
+
+    def _guardar_preferencias(self):
+        self.cfg.update({
+            "categorias": {k: v.get() for k, v in self.vars.items()},
+            "personalizadas": self.txt_pers.get("1.0", "end").strip(),
+            "excluidas": self.ent_excl.get(),
+            "usar_ia": self.var_ia.get(),
+            "modo": "tachado" if self.modo.get().startswith("Tachado") else "etiqueta",
+            "carpeta_salida": self.carpeta_salida,
+            "perfil": self.perfil.get(),
+            "imagenes": self._modo_img(),
+            "ocr": self.var_ocr.get(),
+            "informe": self.var_informe.get(),
+            "limpiar": self.var_limpiar.get(),
+            "comprobar": self.var_comprobar.get(),
+        })
+        guardar_config(self.cfg)
+
+    def _modo_img(self):
+        return {"Solo con datos": "auto", "Todas": "todas", "No tocar": "no"}[self.img_modo.get()]
+
+    def aplicar_perfil(self, nombre):
+        if nombre in PERFILES:
+            for k, v in self.vars.items():
+                v.set(k in PERFILES[nombre])
+
+    def _nuevo_anonimizador(self):
+        activas = {k for k, v in self.vars.items() if v.get()}
+        ia = self.ia if (self.var_ia.get() and self.ia is not None and self.ia.disponible) else None
+        an = Anonimizador(activas, self._personalizadas(), self.ent_excl.get().split(","), modo=self.cfg["modo"], ia=ia)
+        an.opciones = {"ocr": self.var_ocr.get(), "imagenes": self._modo_img(), "capa_ocr": True,
+                      "limpiar": self.var_limpiar.get()}
+        return an
+
+    def _ocupado(self, si):
+        for b in (self.btn_analizar, self.btn_guardar):
+            b.configure(state="disabled" if si else "normal")
+
+    def analizar(self, conservar_marcas=False):
+        if not self.archivos:
+            self.elegir_archivos()
+            if not self.archivos:
+                return
+        self._guardar_preferencias()
+        activas = {k for k, v in self.vars.items() if v.get()}
+        if not activas:
+            messagebox.showwarning(APP, "Marca al menos un tipo de dato para ocultar.")
+            return
+        anteriores = set(self.an.excluidas_claves) if (conservar_marcas and self.an) else set()
+        cache = self.an.cache_imagenes if (conservar_marcas and self.an) else {}
+        self.an = self._nuevo_anonimizador()
+        self.an.cache_imagenes = cache
+        self._limpiar_temporal()
+        self.temporal = Path(tempfile.mkdtemp(prefix="anonimizador_"))
+        self._ocupado(True)
+        threading.Thread(target=self._trabajo, args=("analisis", list(self.archivos), anteriores), daemon=True).start()
+
+    # ================================================================ trabajo en segundo plano
+    def _trabajo(self, fase, archivos, extra=None):
+        an = self.an
+        an.reiniciar_estadisticas()
+        an.avisos_info = []
+        salidas, avisos, originales = [], [], []
+        for n, ruta in enumerate(archivos):
+            verbo = "Analizando" if fase == "analisis" else "Guardando"
+            self.cola.put(("estado", (f"{verbo} {ruta.name}  ({n + 1} de {len(archivos)})", n / len(archivos))))
+            try:
+                if fase == "analisis":
+                    destino = self.temporal / str(n)
+                elif self.carpeta_salida:
+                    destino = Path(self.carpeta_salida)
+                else:
+                    destino = ruta.parent / "Anonimizados"
+                salida, av = anonimizar_archivo(ruta, destino, an)
+                salidas.append(salida)
+                originales.append(ruta)
+                avisos += [f"{ruta.name}: {a}" for a in av]
+            except PermissionError:
+                avisos.append(f"{ruta.name}: no se puede escribir. ¿Está abierto en otro programa?")
+            except Exception as e:
+                registrar_error()
+                avisos.append(f"{ruta.name}: error al procesarlo ({e}).")
+        clave = None
+        usadas = an.correspondencias_usadas()
+        if fase == "guardar" and salidas and an.modo == "etiqueta" and usadas:
+            clave = guardar_clave(usadas, [a.name for a in archivos])
+        self.sospechas = []
+        if fase == "guardar" and salidas and self.cfg.get("comprobar", True):
+            self.cola.put(("estado", ("Comprobación final: buscando datos que sigan a la vista…", 0.97)))
+            try:
+                self.sospechas = comprobar(salidas, an)
+                an.avisos_info.append(resumen_comprobacion(self.sospechas))
+            except Exception:
+                registrar_error()
+        anterior = getattr(self, "informe", None)
+        if fase == "guardar" and anterior and Path(anterior).exists() and getattr(self, "_reguardando", False):
+            try:
+                Path(anterior).unlink()  # al volver a guardar, el informe anterior queda desfasado
+            except Exception:
+                pass
+        self.informe = None
+        if fase == "guardar" and salidas and self.cfg.get("informe", True):
+            try:
+                ruta_inf = salidas[0].parent / f"INFORME_anonimizacion_{datetime.now():%Y%m%d_%H%M%S}.pdf"
+                self.informe = generar_informe(ruta_inf, an, originales, salidas, avisos,
+                                               {"perfil": self.cfg.get("perfil", "General")})
+            except Exception as e:
+                registrar_error()
+                avisos.append(f"No se pudo crear el informe ({e}).")
+        if fase == "analisis" and extra:
+            an.excluidas_claves |= extra
+        if fase == "guardar":
+            self.pares_finales = list(zip(originales, salidas))
+        self.cola.put((fase, (salidas, avisos, clave)))
+
+    def _revisar_cola(self):
+        try:
+            while True:
+                tipo, dato = self.cola.get_nowait()
+                if tipo == "estado":
+                    self.estado(*dato)
+                elif tipo == "ia":
+                    self.ia = dato
+                    if dato.disponible:
+                        self.sw_ia.configure(state="normal")
+                        self.lbl_ia.configure(text="●  IA local de nombres activa")
+                    else:
+                        self.var_ia.set(False)
+                        self.lbl_ia.configure(text="IA local de nombres no instalada")
+                elif tipo == "analisis":
+                    self._fin_analisis(*dato)
+                elif tipo == "previa":
+                    self._mostrar_previa(*dato)
+                elif tipo == "guardar":
+                    self._fin_guardar(*dato)
+        except queue.Empty:
+            pass
+        self.root.after(120, self._revisar_cola)
+
+    # ================================================================ revisión
+    def _fin_analisis(self, salidas, avisos, _):
+        self._ocupado(False)
+        self.estado("Análisis terminado")
+        self.avisos_analisis = avisos
+        if not salidas:
+            messagebox.showerror(APP, "No se ha podido procesar ningún archivo:\n\n" + "\n".join(avisos))
+            return
+        excluidas = {self.an.tabla[c] for c in self.an.excluidas_claves if c in self.an.tabla}
+        self.marcados = {e: e not in excluidas for e in self.an.ocurrencias}
+        tipos = sorted({CATEGORIAS[self.an.tipo_de[e]][1] for e in self.an.ocurrencias})
+        self.filtro_tipo.configure(values=["Todos los tipos"] + tipos)
+        self.filtro_tipo.set("Todos los tipos")
+        self._estilo_tabla()
+        self._rellenar_tabla()
+        self.mostrar(2)
+
+    def _rellenar_tabla(self):
+        self.tabla.delete(*self.tabla.get_children())
+        buscar = self.ent_buscar.get().strip().lower()
+        filtro = self.filtro_tipo.get()
+        orden = sorted(self.an.ocurrencias, key=lambda e: (list(CATEGORIAS).index(self.an.tipo_de[e]),
+                                                           int(e.rsplit("_", 1)[1].rstrip("]"))))
+        i = 0
+        for etq in orden:
+            tipo = CATEGORIAS[self.an.tipo_de[etq]][1]
+            orig = self.an.descripcion.get(etq) or self.an.originales[etq]
+            if filtro != "Todos los tipos" and tipo != filtro:
+                continue
+            if buscar and buscar not in orig.lower() and buscar not in etq.lower():
+                continue
+            ok = self.marcados.get(etq, True)
+            sust = "████████" if self.an.modo == "tachado" else etq
+            tags = ([] if ok else ["off"]) + (["par"] if i % 2 else [])
+            self.tabla.insert("", "end", iid=etq, values=("☑" if ok else "☐", tipo, orig, sust, self.an.ocurrencias[etq],
+                                                          ", ".join(sorted(self.an.archivos_de.get(etq, [])))), tags=tags)
+            i += 1
+        total = len(self.an.ocurrencias)
+        if not total:
+            self.lbl_resumen.configure(text="No se ha detectado ningún dato personal. Puedes añadir datos a mano o guardar igualmente.")
+            return
+        marcados = sum(1 for e in self.an.ocurrencias if self.marcados.get(e, True))
+        n_arch = len(self.archivos)
+        self.lbl_resumen.configure(text=f"Se han encontrado {total} datos distintos en {n_arch} archivo{'s' if n_arch != 1 else ''}. "
+                                        f"Se ocultarán {marcados}. Desmarca lo que no sea un dato personal.")
+
+    def _alternar(self, etq):
+        self.marcados[etq] = not self.marcados.get(etq, True)
+        self._rellenar_tabla()
+        if self.tabla.exists(etq):
+            self.tabla.selection_set(etq)
+            self.tabla.see(etq)
+
+    def _clic_tabla(self, evento):
+        if self.tabla.identify_region(evento.x, evento.y) != "cell":
+            return
+        fila = self.tabla.identify_row(evento.y)
+        if fila:
+            self._alternar(fila)
+            return "break"
+
+    def _espacio_tabla(self, _):
+        sel = self.tabla.selection()
+        if sel:
+            self._alternar(sel[0])
+
+    def _marcar_todo(self, valor):
+        for etq in self.tabla.get_children():
+            self.marcados[etq] = valor
+        self._rellenar_tabla()
+
+    def _aplicar_marcas(self):
+        for etq, ok in self.marcados.items():
+            (self.an.incluir if ok else self.an.excluir)(etq)
+
+    def anadir_dato(self):
+        dato = self.ent_anadir.get().strip()
+        if len(dato) < 2:
+            return
+        actual = self.txt_pers.get("1.0", "end").strip()
+        self.txt_pers.delete("1.0", "end")
+        self.txt_pers.insert("1.0", (actual + "\n" if actual else "") + dato)
+        self.ent_anadir.delete(0, "end")
+        self._aplicar_marcas()
+        self.analizar(conservar_marcas=True)
+
+    def volver(self):
+        self.mostrar(1)
+        self.estado("Listo")
+
+    def guardar(self):
+        self._reguardando = False
+        self._aplicar_marcas()
+        self._ocupado(True)
+        threading.Thread(target=self._trabajo, args=("guardar", list(self.archivos)), daemon=True).start()
+
+    def _fin_guardar(self, salidas, avisos, clave):
+        self._ocupado(False)
+        self._limpiar_temporal()
+        self.estado("Documentos guardados")
+        self.salidas, self.clave = salidas, clave
+        for w in self.lista_fin.winfo_children():
+            w.destroy()
+        for s in salidas:
+            self._fila_archivo(s, self.lista_fin, boton=False)
+        total = sum(self.an.estadisticas.values())
+        self.lbl_fin.configure(text=f"{len(salidas)} archivo(s) listos para subir a la IA  ·  {total} datos ocultados\n"
+                                    f"Guardados en: {salidas[0].parent if salidas else '-'}")
+        if clave:
+            self._registrar_clave(clave)
+            self.aviso_clave.configure(text="🔑  La tabla de correspondencias se ha guardado de forma privada en tu PC (fuera de la carpeta "
+                                            "de documentos, para que no la subas por error). Cuando la IA te responda, ve a la pestaña "
+                                            "«Restaurar» para recuperar los datos reales.")
+            self.aviso_clave.pack(side="bottom", padx=60, pady=(10, 0), fill="x", ipady=8, ipadx=10,
+                                  before=self.lista_fin._parent_frame)
+        else:
+            self.aviso_clave.pack_forget()
+        self._mostrar_comprobacion()
+        todos = list(dict.fromkeys(self.avisos_analisis + avisos))
+        self.lbl_avisos.configure(text="".join("⚠  " + a + "\n" for a in todos) +
+                                  "Revisa los documentos antes de subirlos: ninguna detección automática es perfecta.")
+        self.mostrar(3)
+
+    # ================================================================ comprobación final
+    def _mostrar_comprobacion(self):
+        m = self.marco_comprob
+        for w in m.winfo_children():
+            w.destroy()
+        if not self.cfg.get("comprobar", True):
+            m.pack_forget()
+            return
+        m.pack(side="bottom", padx=60, pady=(10, 0), fill="x", before=self.lista_fin._parent_frame)
+        sosp = getattr(self, "sospechas", [])
+        if not sosp:
+            m.configure(fg_color=("#dcfce7", "#052e16"))
+            ctk.CTkLabel(m, text="✓  Comprobación final: no queda nada con pinta de dato personal en los archivos guardados "
+                                 "(texto, comentarios, propiedades, enlaces ni partes ocultas).", font=fuente(12, "bold"),
+                         text_color=("#166534", "#86efac"), wraplength=800, justify="left", anchor="w"
+                         ).pack(fill="x", padx=12, pady=8)
+            return
+        m.configure(fg_color=("#fef3c7", "#422006"))
+        ambar = ("#92400e", "#fcd34d")
+        titulo = (f"⚠  La comprobación final ha encontrado {len(sosp)} posible(s) dato(s) personal(es) que siguen a la vista. "
+                  "Desmarca los que no lo sean y pulsa el botón para ocultarlos también.")
+        if getattr(self, "_reguardando", False):
+            titulo += ("\nSi alguno sigue apareciendo tras volver a guardar, está en una parte que el programa no puede "
+                       "modificar: revísalo a mano antes de subir el archivo.")
+        ctk.CTkLabel(m, text=titulo, font=fuente(12, "bold"), text_color=ambar, wraplength=800, justify="left",
+                     anchor="w").pack(fill="x", padx=12, pady=(8, 4))
+        lista = ctk.CTkScrollableFrame(m, fg_color="transparent", height=min(100, 46 * len(sosp)))
+        lista.pack(fill="x", padx=8)
+        self.vars_sosp = []
+        for s_ in sosp[:60]:
+            v = tk.BooleanVar(value=True)
+            self.vars_sosp.append(v)
+            fila = ctk.CTkFrame(lista, fg_color="transparent")
+            fila.pack(fill="x", pady=1)
+            ctk.CTkCheckBox(fila, text=f"{s_.tipo_legible}: {s_.texto}   ·   {s_.archivo} ({s_.donde})", variable=v,
+                            font=fuente(12)).pack(anchor="w")
+            ctk.CTkLabel(fila, text=s_.contexto, font=fuente(11), text_color=TEXTO_SUAVE, wraplength=760, justify="left",
+                         anchor="w").pack(fill="x", padx=28)
+        ctk.CTkButton(m, text="Ocultar también y volver a guardar", height=36, font=fuente(13, "bold"),
+                      fg_color=PRIMARIO, hover_color=PRIMARIO_HOVER, command=self.ocultar_sospechas
+                      ).pack(anchor="w", padx=12, pady=(6, 10))
+
+    def ocultar_sospechas(self):
+        sosp = getattr(self, "sospechas", [])[:len(getattr(self, "vars_sosp", []))]
+        elegidos = [s_ for s_, v in zip(sosp, self.vars_sosp) if v.get()]
+        if not elegidos or not self.an:
+            return
+        for s_ in elegidos:
+            self.an.forzados[s_.texto] = s_.tipo if s_.tipo in CATEGORIAS else "PERSONALIZADO"
+        # lo que queda en sitios ocultos (cambios sin aceptar, comentarios...) solo se va limpiando el archivo
+        self.an.opciones["limpiar"] = True
+        self._reguardando = True
+        self._ocupado(True)
+        threading.Thread(target=self._trabajo, args=("guardar", list(self.archivos)), daemon=True).start()
+
+    def copiar_para_ia(self):
+        partes = []
+        for s_ in self.salidas:
+            try:
+                partes.append(f"===== {s_.name} =====\n{extraer_texto(s_)}")
+            except Exception:
+                registrar_error()
+        texto = "\n\n".join(partes)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(texto)
+        self.estado(f"Copiado al portapapeles ({len(texto):,} caracteres). Pégalo en el chat de la IA con Ctrl+V.".replace(",", "."))
+
+    def _accion_principal(self):
+        pestana = self.tabs.get()
+        if "Texto" in pestana:
+            self.anonimizar_texto_rapido()
+        elif "Restaurar" in pestana:
+            self.restaurar()
+        elif self.p2.winfo_ismapped():
+            self.guardar()
+        elif self.p1.winfo_ismapped():
+            self.analizar()
+
+    def _mostrar_contexto(self, _=None):
+        sel = self.tabla.selection()
+        if not sel or not self.an:
+            return
+        ctx = self.an.contexto_de(sel[0]) or "(sin contexto)"
+        self.lbl_contexto.configure(text=f"Dónde aparece:  {ctx}")
+
+    def nuevo(self):
+        self.vaciar()
+        self.an = None
+        self.mostrar(1)
+        self.estado("Listo")
+
+    # ================================================================ restaurar
+    # ---- claves
+    def _registrar_clave(self, clave):
+        self.cfg["ultima_clave"] = str(clave)
+        guardar_config(self.cfg)
+        self.var_clave_rest.set(str(clave))
+        self._refrescar_claves()
+
+    def _refrescar_claves(self):
+        self.mapa_claves = {}
+        for ruta in sorted(CLAVES.glob("*.json"), reverse=True)[:30] if CLAVES.exists() else []:
+            try:
+                datos = json.loads(ruta.read_text(encoding="utf-8"))
+                fecha = datetime.fromisoformat(datos.get("creado", "")).strftime("%d/%m/%Y %H:%M")
+                arch = datos.get("archivos", [])
+                desc = ", ".join(Path(a).name for a in arch[:2]) + (f" y {len(arch) - 2} más" if len(arch) > 2 else "")
+                self.mapa_claves[f"{fecha}  ·  {desc}"] = str(ruta)
+            except Exception:
+                continue
+        actual = self.var_clave_rest.get()
+        if actual and actual not in self.mapa_claves.values() and Path(actual).exists():
+            self.mapa_claves[f"Archivo: {Path(actual).name}"] = actual
+        valores = list(self.mapa_claves) or ["(no hay claves todavía)"]
+        self.menu_claves.configure(values=valores)
+        elegido = next((k for k, v in self.mapa_claves.items() if v == actual), valores[0])
+        self.menu_claves.set(elegido)
+        if elegido in self.mapa_claves:
+            self.var_clave_rest.set(self.mapa_claves[elegido])
+
+    def _elegir_clave_menu(self, valor):
+        if valor in self.mapa_claves:
+            self.var_clave_rest.set(self.mapa_claves[valor])
+
+    def elegir_clave(self):
+        r = filedialog.askopenfilename(title="Elige el archivo de clave", filetypes=[("Clave", "*.json")])
+        if r:
+            self.var_clave_rest.set(r)
+            self._refrescar_claves()
+
+    def _originales(self):
+        try:
+            datos = json.loads(Path(self.var_clave_rest.get()).read_text(encoding="utf-8"))
+            return datos.get("correspondencias", datos)
+        except Exception:
+            messagebox.showerror(APP, "No hay ninguna clave elegida o no se puede leer. Anonimiza primero un documento "
+                                      "o un texto, o elige la clave con «Otra clave…».")
+            return None
+
+    def restaurar_archivos(self):
+        originales = self._originales()
+        if originales is None:
+            return
+        rutas = filedialog.askopenfilenames(title="Elige el archivo que te ha devuelto la IA",
+                                            filetypes=[("Documentos", " ".join("*" + e for e in FORMATOS))])
+        hechos, total = [], 0
+        for r in rutas:
+            try:
+                rest = Restaurador(originales)
+                salida, _ = anonimizar_archivo(Path(r), Path(r).parent, rest, sufijo="_restaurado")
+                hechos.append(salida)
+                total += sum(rest.estadisticas.values())
+            except Exception as e:
+                registrar_error()
+                messagebox.showerror(APP, f"No se ha podido restaurar {Path(r).name}:\n{e}")
+        if hechos:
+            self.estado(f"{len(hechos)} archivo(s) restaurado(s) · {total} datos recuperados")
+            if messagebox.askyesno(APP, f"Listo: {total} datos recuperados.\n\nSe ha guardado como\n"
+                                        + "\n".join(h.name for h in hechos) + "\n\n¿Quieres abrirlo ahora?"):
+                abrir(hechos[0])
+
+    def restaurar(self):
+        originales = self._originales()
+        if originales is None:
+            return
+        texto = restaurar_texto(self.txt_in.get("1.0", "end-1c"), originales)
+        self.txt_out.delete("1.0", "end")
+        self.txt_out.insert("1.0", texto)
+
+    def pegar(self):
+        try:
+            self.txt_in.insert("end", self.root.clipboard_get())
+        except tk.TclError:
+            pass
+
+    def copiar(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.txt_out.get("1.0", "end-1c"))
+        self.estado("Resultado copiado al portapapeles")
+
+    # ================================================================ varios
+    def cambiar_tema(self, valor):
+        modo = {"Sistema": "System", "Claro": "Light", "Oscuro": "Dark"}[valor]
+        ctk.set_appearance_mode(modo)
+        self.cfg["tema"] = modo
+        guardar_config(self.cfg)
+        self._estilo_tabla()
+
+    def acerca_de(self):
+        messagebox.showinfo(f"Acerca de {APP}", (
+            f"Anonimizador de documentos  ·  versión {__version__}\n\n"
+            "Elimina datos personales de PDF (también escaneados), Word, Excel, PowerPoint, OpenDocument, correos, "
+            "CSV y TXT antes de subirlos a herramientas de IA.\n\n"
+            "Privacidad: todo el proceso se hace en este equipo. El programa no se conecta a Internet "
+            "ni envía ningún dato.\n\n"
+            f"Configuración y registro de errores en:\n{DATOS}"))
+
+    def _limpiar_temporal(self):
+        if self.temporal and self.temporal.exists():
+            shutil.rmtree(self.temporal, ignore_errors=True)
+        self.temporal = None
+
+    def cerrar(self):
+        try:
+            self._guardar_preferencias()
+        except Exception:
+            pass
+        self._limpiar_temporal()
+        self.root.destroy()
+
+    def ejecutar(self):
+        self.root.mainloop()
+
+
+def main():
+    if "--autotest" in sys.argv:
+        from .autotest import ejecutar
+        i = sys.argv.index("--autotest")
+        sys.exit(ejecutar(sys.argv[i + 1] if len(sys.argv) > i + 1 else None))
+    if "--version" in sys.argv:
+        print(__version__)
+        return
+    try:
+        app = App()
+        rutas = [a for a in sys.argv[1:] if Path(a).exists()]
+        if rutas:
+            app.root.after(300, lambda: app.agregar(rutas))
+        app.ejecutar()
+    except Exception:
+        registrar_error()
+        raise
+
+
+if __name__ == "__main__":
+    main()

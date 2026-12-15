@@ -1,0 +1,108 @@
+ANONIMIZADOR DE DOCUMENTOS  v4.2  (100 % local, sin Internet)
+=============================================================
+
+Quita los datos personales de PDF (también escaneados), Word, Excel, PowerPoint,
+LibreOffice (.odt/.ods/.odp), correos (.eml/.msg), CSV y TXT
+antes de subirlos a ChatGPT, Claude, Gemini, Copilot, etc.
+
+CREAR EL INSTALADOR (solo la primera vez)
+  1. Descomprime esta carpeta (por ejemplo en Documentos).
+  2. Doble clic en CREAR_INSTALADOR.bat.
+     - Si no tienes Python 3.12 lo instala; en ese caso vuelve a hacer doble clic al terminar.
+     - Descarga los componentes, pasa las pruebas automáticas, crea el programa
+       y genera  dist\Anonimizador_Setup_4.2.0.exe
+  3. Ejecuta Anonimizador_Setup_4.2.0.exe: se instala como cualquier programa
+     (menú Inicio, icono en el Escritorio y desinstalador en Configuración > Aplicaciones).
+     No hace falta ser administrador.
+  Ese instalador puedes copiarlo a otros PCs con Windows 10/11 sin repetir el paso 2.
+
+NOVEDADES DE LA VERSIÓN 4.2
+  - Limpieza de datos ocultos (activada por defecto, interruptor «Eliminar datos ocultos»):
+    * Word: acepta el control de cambios (lo borrado desaparece de verdad), elimina los
+      comentarios y sus autores, el texto con formato «Oculto», variables del documento,
+      propiedades personalizadas, empresa y plantilla. Anonimiza textos alternativos de
+      imágenes y los enlaces (mailto:...).
+    * Excel: elimina las hojas ocultas, vacía las filas y columnas ocultas, quita las
+      tablas dinámicas (guardan copia de los datos) y los vínculos a otros libros, y
+      anonimiza nombres de hoja, encabezados, pies y enlaces.
+    * PDF: elimina anotaciones y notas, campos de formulario, archivos adjuntos,
+      JavaScript, miniaturas y metadatos; anonimiza los enlaces.
+    * PowerPoint y LibreOffice: comentarios, autores, cambios registrados, texto y
+      secciones ocultas, y textos alternativos.
+  - Comprobación final: al guardar, una segunda pasada lee TODO el archivo resultante
+    (también comentarios, propiedades, enlaces, partes ocultas y adjuntos de correos) y
+    avisa si queda algo con pinta de dato personal, diciendo dónde está. Con el botón
+    «Ocultar también y volver a guardar» se ocultan y se guarda de nuevo. El resultado
+    aparece también en el informe PDF.
+
+NOVEDADES DE LA VERSIÓN 4.1
+  - Vista previa antes / después: en la revisión (y al terminar, botón «Comparar») ves el
+    original y el anonimizado lado a lado. Los PDF se ven página a página; el resto como
+    texto con los datos originales en rojo y su sustitución en verde.
+  - Detección en catalán, gallego, euskera e inglés: nombres y apellidos frecuentes,
+    tratamientos (Sr., Senyora, Dona, jauna/andrea, Mr./Mrs./Ms.), campos como «Nom i
+    cognoms», «Nome e apelidos», «Izena eta abizenak» o «Full name», direcciones (Carrer,
+    Rúa, Praza, kalea, Street...), fechas de nacimiento con meses en los cinco idiomas,
+    códigos postales británicos y documentos extranjeros (SSN de EE. UU., NINO británico).
+    La IA local de nombres detecta el idioma del texto y usa el modelo de inglés o catalán
+    cuando corresponde.
+
+NOVEDADES DE LA VERSIÓN 4
+  - OCR local: los PDF escaneados se leen y anonimizan sin Internet. El resultado
+    incluye una capa de texto para que la IA pueda leerlo.
+  - Fotos, firmas e imágenes: tapa las fotos con caras, las firmas y las imágenes con
+    datos (p. ej. un DNI escaneado) en Word, PDF, PowerPoint, LibreOffice y adjuntos.
+    Modos: «Solo con datos», «Todas» o «No tocar». Aparecen en la revisión para desmarcarlas.
+  - Perfiles por sector: General, Sanitario (nº historia clínica, tarjeta sanitaria,
+    nº colegiado), Legal (procedimientos, NIG, referencia catastral, protocolo notarial)
+    y RR. HH. (nº empleado, salarios, cuenta de cotización).
+  - Informe de anonimización en PDF (RGPD): documentos con huella SHA-256, ajustes,
+    datos ocultados por categoría (enmascarados) y lo descartado en la revisión.
+  - Nuevos formatos: PowerPoint (.pptx), LibreOffice (.odt, .ods, .odp) y correos
+    (.eml y Outlook .msg, que se guarda como .eml). Los adjuntos también se anonimizan.
+  - Autoprueba del programa instalado:  Anonimizador.exe --autotest
+
+NOVEDADES DE LA VERSIÓN 3
+  - Pestaña «Texto rápido»: pega un texto, pulsa Anonimizar y cópialo al chat de la IA.
+  - Botón «Copiar texto para la IA» tras anonimizar documentos (sin tener que subir archivos).
+  - En la revisión, al seleccionar un dato ves la frase donde aparece.
+  - La tabla de correspondencias se guarda en tu perfil (%APPDATA%\Anonimizador\claves),
+    fuera de la carpeta de documentos, para que no la subas por error. En «Restaurar»
+    eliges la clave de una lista con fecha y archivos.
+  - «Restaurar un archivo…»: si la IA te devuelve un Word, Excel, PDF o TXT con etiquetas,
+    se crea una copia «_restaurado» con los datos reales.
+  - Clic derecho en el Explorador > Enviar a > Anonimizador.
+  - Guía de bienvenida (botón «Ayuda») y atajos: Ctrl+O añadir archivos, Ctrl+Intro acción principal.
+
+USAR (3 pasos)
+  1. Arrastra archivos o carpetas a la ventana y elige qué datos ocultar.
+  2. Pulsa «Analizar documentos» y revisa la tabla: desmarca lo que no sea un dato
+     personal o añade lo que falte.
+  3. Pulsa «Guardar documentos anonimizados». Se guardan en una carpeta «Anonimizados»
+     (o en la carpeta que elijas) con el nombre  archivo_anonimizado.pdf/.docx/.xlsx
+
+  Modo «Etiquetas»: cada dato se cambia por [PERSONA_1], [DNI_2]... siempre igual en
+  todos los documentos, así la IA entiende el texto. La tabla de correspondencias se
+  guarda en privado en tu PC para que, en la pestaña «Restaurar», pegues la respuesta
+  de la IA y recuperes los datos reales.
+  Modo «Tachado»: los datos se cambian por ████ y no se pueden recuperar.
+
+QUÉ DETECTA
+  Nombres y apellidos (listas de nombres españoles, títulos como D./Dña./Sr.,
+  campos como «Paciente:» o «Fdo.:», y una IA local de spaCy), DNI y NIE con letra
+  de control, CIF, emails, teléfonos, IBAN y tarjetas validados, nº de la Seguridad
+  Social, pasaportes, direcciones, códigos postales, matrículas, IPs, fechas de
+  nacimiento (y todas las fechas si lo activas) y las palabras de tu lista.
+  En Excel/CSV, las columnas llamadas «Nombre», «DNI», «Teléfono», «Email»,
+  «Dirección»... se anonimizan enteras.
+  Borra también los metadatos (autor...) y los comentarios de las celdas.
+  En PDF el texto se elimina de verdad, no es un recuadro puesto encima.
+
+LÍMITES
+  - Revisa siempre la tabla y el resultado: ninguna detección automática es perfecta.
+  - PDF escaneados (fotos, sin texto seleccionable): no se pueden anonimizar; el programa avisa.
+  - No se modifican imágenes dentro de Word/PDF (firmas, fotos, logotipos).
+
+PARA DESARROLLADORES
+  Código en la carpeta «anonimizador». Pruebas:  .venv\Scripts\python -m pytest tests
+  Registro de errores: %APPDATA%\Anonimizador\anonimizador.log
