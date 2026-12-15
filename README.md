@@ -15,7 +15,12 @@ Aplicación de escritorio para Windows que anonimiza documentos **en local, sin 
 - **Informe:** genera un informe de anonimización en PDF (RGPD).
 - **Restauración:** la tabla de correspondencias se guarda en `%APPDATA%`, fuera de la carpeta de documentos, y sirve para restaurar las etiquetas `[PERSONA_1]` de la respuesta de la IA.
 
-## Crear el instalador
+## Instalar
+Descarga `Anonimizador_Setup_X.Y.Z.exe` de la última [versión publicada](../../releases/latest) y haz doble clic. No hace falta Python ni nada más.
+
+El instalador lo crea GitHub automáticamente al publicar cada versión; el flujo está en `.github/workflows/instalador.yml`.
+
+## Crear el instalador a mano
 Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.2.0.exe`. Más detalles en `LEEME.txt`.
 
 ## Desarrollo
