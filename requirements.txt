@@ -8,6 +8,7 @@ numpy
 customtkinter>=5.2
 tkinterdnd2>=0.4
 pillow>=10
-spacy>=3.8,<3.9
+onnxruntime>=1.18
+tokenizers>=0.19
 pyinstaller>=6.10
 pytest>=8

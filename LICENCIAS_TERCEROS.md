@@ -6,10 +6,9 @@ El instalador incluye estos componentes de código abierto, cada uno con su prop
 |---|---|---|
 | [PyMuPDF](https://github.com/pymupdf/PyMuPDF) / MuPDF | PDF, OCR | AGPL-3.0 (o licencia comercial de Artifex) |
 | [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) y [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (spa, eng) | OCR | Apache-2.0 |
-| [spaCy](https://github.com/explosion/spaCy), thinc y dependencias | IA local de nombres | MIT |
-| Modelo `es_core_news_md` 3.8.0 | Nombres en español | GPL-3.0 |
-| Modelo `ca_core_news_sm` 3.8.0 | Nombres en catalán | GPL-3.0 |
-| Modelo `en_core_web_sm` 3.8.0 | Nombres en inglés | MIT |
+| Modelo [RoBERTa-BNE CAPITEL NER «plus»](https://huggingface.co/PlanTL-GOB-ES/roberta-base-bne-capitel-ner-plus) (PlanTL-GOB-ES / BSC), [conversión ONNX cuantizada](https://huggingface.co/SantiMB/roberta-base-bne-capitel-ner-plus-ONNX) | IA local de nombres | Apache-2.0 |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Ejecuta la IA de nombres | MIT |
+| [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) | Ejecuta la IA de nombres | Apache-2.0 |
 | [extract-msg](https://github.com/TeamMsgExtractor/msg-extractor) | Correos de Outlook (.msg) | GPL-3.0 |
 | RTFDE | Correos de Outlook | LGPL-3.0 |
 | [OpenCV](https://github.com/opencv/opencv-python) (opencv-python-headless) | Detección de caras | Apache-2.0 |
@@ -24,6 +23,5 @@ El instalador incluye estos componentes de código abierto, cada uno con su prop
 | [PyInstaller](https://github.com/pyinstaller/pyinstaller) (bootloader) | Empaquetado | GPL-2.0 con excepción que permite distribuir el resultado |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | Instalador | Licencia de Inno Setup |
 
-Varios de estos componentes son copyleft: PyMuPDF (AGPL-3.0) y los modelos de spaCy en español y catalán y
-extract-msg (GPL-3.0). Por eso el programa completo se distribuye bajo **AGPL-3.0-or-later**, que es
+Varios de estos componentes son copyleft: PyMuPDF (AGPL-3.0) y extract-msg (GPL-3.0). Por eso el programa completo se distribuye bajo **AGPL-3.0-or-later**, que es
 compatible con todos ellos. El código fuente completo está en este repositorio.

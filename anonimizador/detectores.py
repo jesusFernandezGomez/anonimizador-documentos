@@ -239,7 +239,7 @@ def no_es_persona(h, texto):
     """Descarta falsos positivos típicos de nombre: «San Juan», «Miércoles Santo», «Santiago de Compostela»,
     «Hospital Gregorio Marañón», «Calle Juan Bravo», «Don Simón»…"""
     t = _sin_tildes(re.sub(r"\s+", " ", h.texto).strip().lower())
-    palabras = t.split()
+    palabras = [p.strip(".,;:()") for p in t.split()]
     if not palabras:
         return True
     if palabras[0] in _NO_PERSONA_INICIO:
@@ -353,10 +353,14 @@ class DetectorNombresIA:
     def idiomas_disponibles(self):
         return [NOMBRES_IDIOMA[i] for i in ("es", "en", "ca") if self._cargar(i) is not None]
 
-    def _valorar(self, texto, ini, txt):
+    def _valorar(self, texto, ini, txt, exigir_conocido_en_corto=True):
         """Decide si un trozo marcado como persona por la IA lo es de verdad."""
         izq = len(txt) - len(txt.lstrip())
-        ini, txt = ini + izq, txt.strip()
+        ini, txt = ini + izq, txt.strip().rstrip(".,;:")
+        recorte = _recortar_persona(Hallazgo(ini, ini + len(txt), "PERSONA", txt)) if txt else None
+        if recorte is None:
+            return None
+        ini, txt = recorte.inicio, recorte.texto
         palabras = txt.split()
         if not palabras:
             return None
@@ -370,7 +374,7 @@ class DetectorNombresIA:
         linea = texto[a:b if b >= 0 else len(texto)]
         corto = len(texto.split()) <= 6 or len(linea.split()) <= 6
         if not conocido:
-            if mayus < 2 or len(palabras) > 6 or corto:
+            if mayus < 1 or len(palabras) > 6 or (corto and exigir_conocido_en_corto) or (mayus < 2 and exigir_conocido_en_corto):
                 return None
             if not all(_forma_de_nombre(p) for p in palabras) or any(c in _NO_NOMBRE_IA for c in claves):
                 return None
@@ -408,7 +412,8 @@ _NO_NOMBRE_IA = set("""online subscription fixed user users per sub edu server s
 planner enterprise premium business professional basic plan suite cloud office apps app student faculty staff
 cliente clientes universidad contrato campus numero total subtotal precio fecha iva factura presupuesto referencia
 denominacion cantidad email correo telefono direccion edificio poblacion apellido apellidos nombre firma importe
-concepto unidad unidades descripcion producto servicio servicios oferta pedido codigo ref tipo modelo version""".split())
+concepto unidad unidades descripcion producto servicio servicios oferta pedido codigo ref tipo modelo version
+hola estimado estimada estimados querido querida apreciado apreciada atentamente saludos dear hi hello""".split())
 
 
 def _recortar_persona(h):
@@ -434,6 +439,43 @@ def _forma_de_nombre(palabra):
     """Palabra con forma de nombre propio: «García», «GARCÍA», «O'Neill», «Jean-Luc». No «VL», «A3», «M365»."""
     p = palabra.strip(".,;:()")
     return bool(re.fullmatch(r"[^\W\d_]+(?:['’\-][^\W\d_]+)*", p)) and (len(p) >= 3 or p.lower() in ("de", "la", "y", "i", "e"))
+
+
+class DetectorNombresTransformer:
+    """IA de nombres con RoBERTa-BNE en ONNX (más precisa que spaCy). Mismo interfaz que DetectorNombresIA."""
+
+    def __init__(self, carpeta=None, estricto=False):
+        self.estricto = estricto
+        try:
+            from .ner_onnx import NerOnnx
+            self.ner = NerOnnx(carpeta)
+        except Exception:
+            self.ner = None
+
+    @property
+    def disponible(self):
+        return self.ner is not None
+
+    def idiomas_disponibles(self):
+        return ["Español", "English", "Català", "Galego", "Euskara"] if self.ner else []
+
+    def detecta(self, texto: str):
+        if not self.ner or not texto.strip():
+            return []
+        res = []
+        for ini, fin, txt in self.ner.personas(texto[:1_000_000]):
+            h = DetectorNombresIA._valorar(None, texto, ini, txt, exigir_conocido_en_corto=self.estricto)
+            if h:
+                res.append(h)
+        return res
+
+
+def crear_detector_nombres():
+    """La mejor IA de nombres disponible: RoBERTa-BNE (ONNX) si está el modelo; si no, spaCy; si no, ninguna."""
+    tr = DetectorNombresTransformer()
+    if tr.disponible:
+        return tr
+    return DetectorNombresIA()
 
 
 def detectar(texto: str, activas: set, personalizadas=(), excluidas=(), ia: DetectorNombresIA = None, ocr=False,

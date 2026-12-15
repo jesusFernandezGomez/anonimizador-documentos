@@ -58,8 +58,8 @@ def test_lista_nunca_ocultar_ignora_espacios():
 
 def test_presupuesto_tipo_formulario_sin_falsos_nombres():
     """Texto inventado con la forma de un presupuesto en PDF (líneas juntadas, productos en inglés)."""
-    from anonimizador.detectores import DetectorNombresIA
-    ia = DetectorNombresIA()
+    from anonimizador.detectores import crear_detector_nombres
+    ia = crear_detector_nombres()
     texto = ("PRESUPUESTO Fecha 02/03/2026 Lucía Romero Vidal Cliente Universidad de Ejemplo Nombre, Apellido "
              "Pablo Navarro Molina 28001 Madrid Tipo de Contrato Campus Número de Contrato 12345678 "
              "AAD-38391 Online Subscription Fixed Lic VL M365 A3 Unified Edu Sub Per User 47,75 € "

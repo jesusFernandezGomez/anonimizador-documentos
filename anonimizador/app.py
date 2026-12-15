@@ -21,7 +21,7 @@ from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
 
 from . import __version__
-from .detectores import CATEGORIAS, PERFILES, SECTOR, Anonimizador, DetectorNombresIA, Restaurador, restaurar_texto
+from .detectores import CATEGORIAS, PERFILES, SECTOR, Anonimizador, Restaurador, crear_detector_nombres, restaurar_texto
 from . import actualizaciones
 from .comprobacion import comprobar, resumen as resumen_comprobacion
 from .informe import generar_informe
@@ -200,7 +200,7 @@ class App:
 
         self.root.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.root.after(120, self._revisar_cola)
-        threading.Thread(target=lambda: self.cola.put(("ia", DetectorNombresIA())), daemon=True).start()
+        threading.Thread(target=lambda: self.cola.put(("ia", crear_detector_nombres())), daemon=True).start()
         if not self.cfg.get("bienvenida_vista"):
             self.root.after(600, self.bienvenida)
         self.root.after(3000, self._arranque_actualizaciones)

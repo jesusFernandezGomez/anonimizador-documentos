@@ -10,7 +10,7 @@ A Windows desktop app that anonymizes documents **locally: your documents never 
 
 The user interface is in Spanish. Detection works for Spanish, Catalan, Galician, Basque and English text.
 
-**Stable version:** 4.5.0
+**Stable version:** 4.6.0
 
 ![Reviewing the detected data](docs/capturas/2_revisar.png)
 
@@ -37,7 +37,7 @@ Pseudonyms are consistent (the same person always gets the same made-up name) an
 
 ## Features
 - **Formats:** PDF (including scanned PDFs, with local OCR), Word, Excel, PowerPoint, LibreOffice (.odt/.ods/.odp), email (.eml/.msg), TXT, CSV and Markdown.
-- **Detects:** names, Spanish DNI/NIE, phone numbers, emails, IBANs, cards, social security numbers, addresses, birth dates and more, plus UK/US identifiers (NINO, SSN). Uses a local name-recognition model (spaCy).
+- **Detects:** names, Spanish DNI/NIE, phone numbers, emails, IBANs, cards, social security numbers, addresses, birth dates and more, plus UK/US identifiers (NINO, SSN). Uses a local Spanish name-recognition model (RoBERTa-BNE) that runs offline. See the [accuracy report](docs/PRECISION.md) (in Spanish).
 - **Sector profiles:** General, Healthcare, Legal and HR.
 - **Images:** covers photos with faces, signatures and images containing data.
 - **Review:** check everything before saving, with a before/after preview.

@@ -63,7 +63,7 @@ def crear_ejemplos(d: Path):
 
 def ejecutar(carpeta=None):
     from . import __version__
-    from .detectores import Anonimizador, DetectorNombresIA, Restaurador
+    from .detectores import Anonimizador, DetectorNombresTransformer, Restaurador
     from .imagenes import _cascadas, ruta_tessdata
     from .informe import generar_informe
     from .procesadores import anonimizar_archivo, extraer_texto
@@ -77,9 +77,11 @@ def ejecutar(carpeta=None):
         lineas.append(f"[{'OK' if ok else 'FALLO'}] {nombre}" + (f" - {detalle}" if detalle else ""))
 
     try:
-        ia = DetectorNombresIA()
-        comprobar("IA local de nombres (spaCy)", ia.disponible, ", ".join(ia.idiomas_disponibles()))
-        comprobar("IA de nombres en inglés y catalán", {"English", "Català"} <= set(ia.idiomas_disponibles()))
+        ia = DetectorNombresTransformer()
+        comprobar("IA local de nombres (RoBERTa-BNE, ONNX)", ia.disponible)
+        if ia.disponible:
+            p = ia.detecta("Informe de la paciente Yaiza Tabares Cubillo, atendida por el Dr. Eneko Arrizurieta.")
+            comprobar("IA de nombres reconoce nombres poco comunes", len(p) == 2, ", ".join(h.texto for h in p))
         from .detectores import detectar_idioma
         prueba = Anonimizador(ia=ia).anonimizar_texto(
             "Dear Mr. John Smith, DOB: March 5, 1990. Nom i cognoms: Núria Vila Costa. Iker Etxeberria jauna. "

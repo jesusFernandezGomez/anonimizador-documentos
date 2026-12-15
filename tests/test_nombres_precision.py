@@ -2,15 +2,15 @@
 (medido sobre los corpus inventados de tests/datos)."""
 import pytest
 
-from anonimizador.detectores import Anonimizador, DetectorNombresIA, _detecta_nombres
+from anonimizador.detectores import Anonimizador, _detecta_nombres, crear_detector_nombres
 from evaluar_nombres import cargar, medir
 
 
 @pytest.fixture(scope="module")
 def ia():
-    d = DetectorNombresIA()
+    d = crear_detector_nombres()
     if not d.disponible:
-        pytest.skip("modelo de spaCy no instalado")
+        pytest.skip("IA de nombres no instalada")
     return d
 
 

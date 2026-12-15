@@ -28,9 +28,7 @@ call .venv\Scripts\activate.bat
 echo [2/5] Instalando componentes...
 python -m pip install --upgrade pip >nul || goto :error
 pip install -r requirements.txt || goto :error
-pip install https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.8.0/es_core_news_md-3.8.0-py3-none-any.whl || goto :error
-pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl || goto :error
-pip install https://github.com/explosion/spacy-models/releases/download/ca_core_news_sm-3.8.0/ca_core_news_sm-3.8.0-py3-none-any.whl || goto :error
+python instalador\descargar_modelo.py || goto :error
 
 echo [3/5] Ejecutando las pruebas automaticas...
 python -m pytest -q tests || goto :error
@@ -41,10 +39,8 @@ pyinstaller --noconfirm --clean --windowed --name Anonimizador --icon icono.ico 
   --add-data "icono.ico;." --add-data "icono.png;." --add-data "tessdata;tessdata" ^
   --collect-all pptx --collect-all extract_msg --collect-data cv2 ^
   --collect-all customtkinter --collect-all tkinterdnd2 --hidden-import PIL._tkinter_finder ^
-  --collect-all es_core_news_md --collect-all en_core_web_sm --collect-all ca_core_news_sm --collect-all spacy --collect-all thinc ^
-  --collect-all srsly --collect-all blis --collect-all cymem --collect-all preshed --collect-all murmurhash ^
-  --collect-all langcodes --collect-all language_data ^
-  --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib --exclude-module pytest --exclude-module skimage ^
+  --add-data "modelo_nombres;modelo_nombres" --collect-all onnxruntime --collect-all tokenizers ^
+  --exclude-module spacy --exclude-module thinc --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib --exclude-module pytest --exclude-module skimage ^
   Anonimizador.pyw || goto :error
 
 echo Comprobando el programa empaquetado...
@@ -65,7 +61,7 @@ if exist "%ISCC%" (
   echo.
   echo ============================================================
   echo   LISTO. Instalador creado en la carpeta dist:
-  echo   Anonimizador_Setup_4.5.0.exe  ^(doble clic para instalar^)
+  echo   Anonimizador_Setup_4.6.0.exe  ^(doble clic para instalar^)
   echo ============================================================
 ) else (
   echo No se pudo instalar Inno Setup. El programa funciona igualmente desde:

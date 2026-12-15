@@ -4,7 +4,7 @@ import re
 import sys
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 from pathlib import Path
-from anonimizador.detectores import Anonimizador, DetectorNombresIA, _detecta_nombres
+from anonimizador.detectores import Anonimizador, DetectorNombresIA, _detecta_nombres, crear_detector_nombres
 
 def cargar(archivo="nombres_eval.txt"):
     casos = []
@@ -54,7 +54,7 @@ def evaluar(nombre, fn, casos, ver=False):
         print("   FN:", fns)
 
 if __name__ == "__main__":
-    ia = DetectorNombresIA()
+    ia = crear_detector_nombres()
 
     def completo(t):
         an = Anonimizador({"PERSONA"}, ia=ia)
