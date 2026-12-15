@@ -10,7 +10,7 @@ A Windows desktop app that anonymizes documents **locally: your documents never 
 
 The user interface is in Spanish. Detection works for Spanish, Catalan, Galician, Basque and English text.
 
-**Stable version:** 4.4.0
+**Stable version:** 4.5.0
 
 ![Reviewing the detected data](docs/capturas/2_revisar.png)
 
@@ -53,7 +53,7 @@ Two options are available in the latest [release](../../releases/latest):
 - **Installer:** download `Anonimizador_Setup_X.Y.Z.exe` and double-click it. No Python or anything else needed.
 - **Portable (no install):** download `Anonimizador_Portable_X.Y.Z.zip`, unzip it anywhere (a USB stick works too) and open `Anonimizador.exe`. No administrator rights needed. Settings and mapping tables are stored in the `datos` subfolder next to the program: protect it, because it contains the real data.
 
-Each file has a `.sha256` checksum. See the [code signing policy](CODE_SIGNING_POLICY.md).
+Each file has a `.sha256` checksum. Binaries are not code-signed yet; see the [code signing policy](CODE_SIGNING_POLICY.md) for how to verify them.
 
 ## Development
 ```

@@ -2,8 +2,8 @@
 # Se ejecuta solo al publicar una versión, o a mano desde la pestaña Actions («Run workflow»).
 # A mano: si la versión no existe todavía, se crea con las notas de .github/notas/<etiqueta>.md
 #
-# Firma con SignPath (opcional): se activa sola cuando existen la variable del repositorio
-# SIGNPATH_ORGANIZATION_ID y el secreto SIGNPATH_API_TOKEN. Ver CODE_SIGNING_POLICY.md.
+# Firma con SignPath (opcional, DESACTIVADA): la solicitud a SignPath Foundation no se aprobó. El paso solo se
+# activaría si se crean la variable del repositorio SIGNPATH_ORGANIZATION_ID y el secreto SIGNPATH_API_TOKEN.
 name: Crear instalador de Windows
 
 on:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Etiqueta de la versión (p. ej. v4.4.0), o «prueba» para compilar sin publicar"
+        description: "Etiqueta de la versión (p. ej. v4.5.0), o «prueba» para compilar sin publicar"
         required: true
 
 permissions:

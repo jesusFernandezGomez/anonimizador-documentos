@@ -4,11 +4,11 @@
 
 **Español** · [English](README.en.md)
 
-[Descargar](../../releases/latest) · [Aviso legal](AVISO_LEGAL.md) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
+[Descargar](../../releases/latest) · [Aviso legal](AVISO_LEGAL.md) · [Firma y verificación](CODE_SIGNING_POLICY.md) · [Privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
 
 Aplicación de escritorio para Windows que anonimiza documentos **en local: tus documentos nunca salen de tu PC**, para poder subirlos a una IA sin datos personales. Después permite restaurar los datos reales en la respuesta de la IA.
 
-**Versión estable:** 4.4.0
+**Versión estable:** 4.5.0
 
 ![Revisión de los datos detectados](docs/capturas/2_revisar.png)
 
@@ -51,12 +51,12 @@ Hay dos opciones en la última [versión publicada](../../releases/latest):
 - **Instalador:** descarga `Anonimizador_Setup_X.Y.Z.exe` y haz doble clic. No hace falta Python ni nada más.
 - **Portable (sin instalar):** descarga `Anonimizador_Portable_X.Y.Z.zip`, descomprímelo donde quieras (también en un USB) y abre `Anonimizador.exe`. No necesita permisos de administrador. La configuración y las tablas de correspondencias se guardan en la subcarpeta `datos`, junto al programa: protégela, porque contiene los datos reales.
 
-Cada archivo tiene su `.sha256` para comprobar que la descarga está íntegra. Consulta la [code signing policy](CODE_SIGNING_POLICY.md).
+Cada archivo tiene su `.sha256` para comprobar que la descarga está íntegra. Los programas aún no están firmados con certificado; cómo comprobar la huella en [Firma y verificación](CODE_SIGNING_POLICY.md).
 
 El instalador y el zip los crea GitHub automáticamente al publicar cada versión; el flujo está en `.github/workflows/instalador.yml`.
 
 ## Crear el instalador a mano
-Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.4.0.exe`. Más detalles en `LEEME.txt`.
+Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.5.0.exe`. Más detalles en `LEEME.txt`.
 
 ## Desarrollo
 ```

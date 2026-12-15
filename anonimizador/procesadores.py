@@ -409,14 +409,67 @@ _CABECERAS_FUERA = ("received", "return-path", "x-", "dkim-signature", "arc-", "
                     "in-reply-to", "references", "thread-", "delivered-to", "list-", "received-spf")
 
 
+def _sustituir_conocidos_html(html, an):
+    """Datos ya conocidos (p. ej. de la parte de texto del correo) partidos por etiquetas HTML o &nbsp;:
+    «Juan <b>García</b>» también se sustituye."""
+    import html as html_mod
+    if not (hasattr(an, "etiqueta") and hasattr(an, "tipo_de")):
+        return html   # restauración: no hay datos nuevos que buscar
+    sep = r"(?:\s|&nbsp;|&#160;|<[^>]+>)+"
+    for etq, original in sorted(an.originales.items(), key=lambda x: -len(x[1])):
+        palabras = original.split()
+        tipo = an.tipo_de.get(etq, "")
+        if len(palabras) < 2 or tipo == "IMAGEN" or an.excluido(tipo, original):
+            continue
+        patron = re.compile(r"(?<![\w@])" + sep.join(re.escape(html_mod.escape(p, quote=False)) for p in palabras)
+                            + r"(?![\w@])", re.IGNORECASE)
+        if patron.search(html):
+            html = patron.sub(lambda m: html_mod.escape(an.etiqueta(tipo, original), quote=False), html)
+    return html
+
+
 def _anonimizar_html(html, an):
+    import html as html_mod
+    html = _sustituir_conocidos_html(html, an)
     partes = re.split(r"(<[^>]+>)", html)
     for i, parte in enumerate(partes):
         if parte.startswith("<"):
             partes[i] = re.sub(r"mailto:[^\"'>\s]+", lambda m: "mailto:" + an.anonimizar_texto(m.group(0)[7:])[0], parte)
         elif parte.strip():
-            partes[i] = an.anonimizar_texto(parte)[0]
+            # se decodifican las entidades (&quot;, &aacute;, &nbsp;…) para que no corten nombres ni correos
+            texto = html_mod.unescape(parte).replace("\xa0", " ")
+            nuevo = an.anonimizar_texto(texto)[0]
+            partes[i] = parte if nuevo == texto else html_mod.escape(nuevo, quote=False)
     return "".join(partes)
+
+
+_CABECERAS_DIRECCION = ("From", "To", "Cc", "Bcc", "Reply-To", "Sender")
+
+
+def _anonimizar_direcciones(valor, an):
+    """«Nombre Apellido <correo@dominio>» -> cabecera válida sin datos. Las etiquetas no son direcciones válidas
+    (el módulo email las descartaría), así que en ese caso van en el nombre visible y la dirección queda como
+    oculto@example.invalid. El nombre visible de un remitente o destinatario se trata siempre como persona."""
+    from email.utils import formataddr, getaddresses
+    excl = {e.strip().lower() for e in getattr(an, "excluidas", [])}
+    salida = []
+    for nombre, correo in getaddresses([str(valor)]):
+        nombre, correo = (nombre or "").strip(), (correo or "").strip()
+        if not nombre and not correo:
+            continue
+        n2 = an.anonimizar_texto(nombre)[0] if nombre else ""
+        if (nombre and n2 == nombre and hasattr(an, "etiqueta") and "PERSONA" in getattr(an, "activas", ()) and re.search(r"[^\W\d_]", nombre)
+                and nombre.lower() not in excl and not an.excluido("PERSONA", nombre)):
+            n2 = an.etiqueta("PERSONA", nombre, contexto=f"cabecera del correo: {nombre}")
+        c2 = an.anonimizar_texto(correo)[0] if correo else ""
+        if c2 and re.fullmatch(r"[^@\s<>\[\]]+@[^@\s<>\[\]]+", c2):
+            salida.append(formataddr((n2, c2)) if n2 else c2)
+        elif c2:
+            visible = f"{n2} {c2}".strip() if n2 != c2 else c2
+            salida.append(formataddr((visible, "oculto@example.invalid")))
+        else:
+            salida.append(formataddr((n2, "oculto@example.invalid")))
+    return ", ".join(salida)
 
 
 def _anonimizar_mensaje(msg, an, avisos, nombre):
@@ -430,7 +483,12 @@ def _anonimizar_mensaje(msg, an, avisos, nombre):
         if valores:
             del msg[cab]
             for v in valores:
-                msg[cab] = an.anonimizar_texto(str(v))[0]
+                if cab in _CABECERAS_DIRECCION:
+                    nuevo = _anonimizar_direcciones(v, an)
+                    if nuevo:
+                        msg[cab] = nuevo
+                else:
+                    msg[cab] = an.anonimizar_texto(str(v))[0]
     partes = list(msg.walk()) if msg.is_multipart() else [msg]
     for parte in partes:
         if parte.is_multipart():
@@ -441,7 +499,7 @@ def _anonimizar_mensaje(msg, an, avisos, nombre):
             ext = Path(archivo).suffix.lower()
             datos = parte.get_payload(decode=True) or b""
             nuevo_nombre = an.anonimizar_texto(Path(archivo).stem)[0] + ext
-            if ext in PROCESADORES and ext not in (".eml", ".msg"):
+            if ext in PROCESADORES:
                 with tempfile.TemporaryDirectory() as tmp:
                     origen = Path(tmp) / f"adjunto{ext}"
                     origen.write_bytes(datos)
@@ -479,33 +537,95 @@ def anonimizar_eml(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list
     ruta_out.write_bytes(msg.as_bytes(policy=policy.default))
 
 
+def _limpio(v):
+    return str(v).replace("\x00", "").replace("\r", " ").replace("\n", " ").strip() if v else ""
+
+
+def _prop_msg(m, nombre, cabecera=None):
+    """Lee una propiedad de un .msg sin fallar: algunos correos reales traen textos con una codificación
+    declarada incorrecta (p. ej. gb2312). Si no se puede decodificar, se usa la cabecera de transporte o
+    la lista de destinatarios."""
+    try:
+        return getattr(m, nombre)
+    except Exception:
+        pass
+    try:
+        if cabecera and m.header is not None and m.header.get(cabecera):
+            return str(m.header.get(cabecera))
+    except Exception:
+        pass
+    if nombre in ("to", "cc", "bcc"):
+        tipo = {"to": 1, "cc": 2, "bcc": 3}[nombre]
+        partes = []
+        try:
+            for r in m.recipients:
+                if int(getattr(r, "type", 0) or 0) % 4 != tipo:
+                    continue
+                for campo in ("formatted", "email", "name"):
+                    try:
+                        v = getattr(r, campo)
+                        if v:
+                            partes.append(_limpio(v))
+                            break
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+        return "; ".join(partes)
+    return ""
+
+
+def _msg_a_mensaje(m):
+    from email.message import EmailMessage
+    from email.utils import format_datetime
+    e = EmailMessage()
+    for cab, nombre in (("From", "sender"), ("To", "to"), ("Cc", "cc"), ("Subject", "subject")):
+        valor = _limpio(_prop_msg(m, nombre, cab))
+        if valor:
+            try:
+                e[cab] = valor
+            except Exception:
+                e[cab] = valor.encode("ascii", "replace").decode()
+    try:
+        if m.date:
+            e["Date"] = format_datetime(m.date) if not isinstance(m.date, str) else _limpio(m.date)
+    except Exception:
+        pass
+    cuerpo = _prop_msg(m, "body") or ""
+    e.set_content(str(cuerpo).replace("\x00", ""))
+    html = _prop_msg(m, "htmlBody")
+    if html:
+        html = html.decode("utf-8", "replace") if isinstance(html, bytes) else str(html)
+        e.add_alternative(html.replace("\x00", ""), subtype="html")
+    try:
+        adjuntos = list(m.attachments)
+    except Exception:
+        adjuntos = []
+    for adj in adjuntos:
+        try:
+            nombre = _limpio(getattr(adj, "longFilename", None) or getattr(adj, "shortFilename", None)) or "adjunto"
+            datos = getattr(adj, "data", None)
+        except Exception:
+            continue
+        if isinstance(datos, (bytes, bytearray)):
+            e.add_attachment(bytes(datos), maintype="application", subtype="octet-stream", filename=nombre)
+        elif datos is not None and hasattr(datos, "attachments"):
+            # correo de Outlook incrustado: se convierte en .eml para anonimizarlo también
+            from email import policy
+            interno = _msg_a_mensaje(datos)
+            asunto = _limpio(interno["Subject"]) or "correo adjunto"
+            base = Path(nombre).stem if nombre != "adjunto" else asunto
+            e.add_attachment(interno.as_bytes(policy=policy.default), maintype="application", subtype="octet-stream",
+                             filename=f"{base[:60]}.eml")
+    return e
+
+
 def msg_a_eml(ruta: Path):
     """Convierte un correo de Outlook (.msg) en un EmailMessage estándar."""
     import extract_msg
-    from email.message import EmailMessage
-    from email.utils import format_datetime
     m = extract_msg.openMsg(str(ruta))
     try:
-        e = EmailMessage()
-        for cab, valor in (("From", m.sender), ("To", m.to), ("Cc", m.cc), ("Subject", m.subject)):
-            if valor:
-                e[cab] = str(valor).replace("\r", " ").replace("\n", " ")
-        try:
-            if m.date:
-                e["Date"] = format_datetime(m.date) if not isinstance(m.date, str) else m.date
-        except Exception:
-            pass
-        e.set_content(m.body or "")
-        html = getattr(m, "htmlBody", None)
-        if html:
-            e.add_alternative(html.decode("utf-8", "replace") if isinstance(html, bytes) else html, subtype="html")
-        for adj in m.attachments:
-            datos = getattr(adj, "data", None)
-            if not isinstance(datos, (bytes, bytearray)):
-                continue
-            nombre = adj.longFilename or adj.shortFilename or "adjunto"
-            e.add_attachment(bytes(datos), maintype="application", subtype="octet-stream", filename=nombre)
-        return e
+        return _msg_a_mensaje(m)
     finally:
         m.close()
 

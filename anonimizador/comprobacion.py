@@ -143,7 +143,8 @@ def _bloques_eml(ruta: Path):
     from email import policy
     from email.parser import BytesParser
     msg = BytesParser(policy=policy.default).parsebytes(ruta.read_bytes())
-    yield "cabeceras del correo", "\n".join(f"{k}: {v}" for k, v in msg.items())
+    yield "cabeceras del correo", "\n".join(f"{k}: {v}" for k, v in msg.items()
+                                            if not k.lower().startswith(("content-", "mime-version")))
     for parte in msg.walk():
         if parte.is_multipart():
             continue
@@ -192,6 +193,7 @@ def _sin_etiquetas(texto: str, re_seudonimos=None) -> str:
     texto = RE_ETIQUETA.sub(lambda m: "·" * len(m.group(0)), texto)
     if re_seudonimos is not None:  # los seudónimos inventados tampoco son datos reales
         texto = re_seudonimos.sub(lambda m: "·" * len(m.group(0)), texto)
+    texto = texto.replace("oculto@example.invalid", "·" * 22)  # dirección de relleno de las cabeceras de correo
     return texto.replace("█", "·")
 
 

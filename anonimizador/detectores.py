@@ -155,7 +155,7 @@ PATRONES = [
     ("ID_EXT", re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b"), None),           # SSN (EE. UU.)
     ("ID_EXT", re.compile(r"\b(?!BG|GB|NK|KN|TN|NT|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b"), None),  # NINO (R. Unido)
     ("TELEFONO", re.compile(r"(?<![\w])\(\d{3}\)\s?\d{3}[\s.\-]\d{4}(?!\d)"), None),  # (555) 123-4567
-    ("CP", re.compile(rf"\b(?:0[1-9]|[1-4]\d|5[0-2])\d{{3}}(?=[ ,\-]+[{MAY}][{MIN}]+)"), None),
+    ("CP", re.compile(rf"(?<![\w\-/.])(?:0[1-9]|[1-4]\d|5[0-2])\d{{3}}(?=[ ,\-]+[{MAY}][{MIN}]+)"), None),  # no «AAD-38391»
     ("FECHA", re.compile(
         r"\b(?:\d{1,2}[/\-.]\d{1,2}[/\-.](?:\d{4}|\d{2})|\d{1,2}(?:st|nd|rd|th)?\s+(?:de\s+|d['’]\s*|of\s+)?" + _MESES +
         r"(?:,?\s+(?:de\s+)?\d{4})?|" + _MESES + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b", re.IGNORECASE), None),
@@ -204,16 +204,64 @@ RE_ETIQUETA_NOMBRE = re.compile(
     rf"Nom(?:\s+i\s+cognoms)?|Cognoms|Pacient|Sol·licitant|Signat|Signatura|"          # catalán
     rf"Nome(?:\s+e\s+apelidos)?|Apelidos|Asinado|"                                      # gallego
     rf"Izena(?:\s+eta\s+abizenak)?|Abizenak|Gaixoa|Eskatzailea|Sinatua|"                # euskera
-    rf"Name|Full\s+name|First\s+name|Last\s+name|Surname|Patient|Client|Customer|Employee|Applicant|Signed|Sincerely|Regards)"
+    rf"Name|Full\s+name|First\s+name|Last\s+name|Surname|Patient|Client|Customer|Employee|Applicant|Signed|Sincerely|Regards|"
+    rf"Hola|Querid[oa]|Estimad[oa]|Apreciad[oa]|Benvolgud[ae]|Estimat|Estimada|Dear|Hi|Hello|Kaixo)"
     rf"[ \t]*[:,\-]?[ \t]*(?:{TITULOS}[ \t]+)?)({_PAL}(?:[ \t]+(?:{_CONECTOR}[ \t]+)?{_PAL}){{0,4}})")
 RE_NOMBRE_JAUNA = re.compile(rf"\b({_PAL}(?:\s+{_PAL}){{1,3}})\s+(?:jaunak?|andreak?|anderea)\b")  # euskera: «Iker Etxeberria jauna»
 RE_COMA_NOMBRE = re.compile(rf"^,\s*({_PAL}(?:\s+{_PAL})?)")
+
+
+def _tiene_nombre_conocido(txt):
+    return any(_sin_tildes(p.lower().strip(".,")) in NOMBRES_SET or _sin_tildes(p.lower().strip(".,")) in APELLIDOS_SET
+               for p in txt.split())
+
+
+# Expresiones con aspecto de nombre que no son personas (lugares, fiestas, marcas, hospitales…)
+_NO_PERSONA_INICIO = set("""san santa santo sant sao virgen nuestra semana lunes martes miercoles jueves viernes sabado domingo
+enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre
+jefe jefa director directora subdirector subdirectora gerente tecnico tecnica coordinador coordinadora presidente presidenta
+secretario secretaria responsable administrador administradora consejero consejera delegado delegada""".split())
+_NO_PERSONA_FRASES = [re.compile(r"(?<!\w)" + f + r"(?!\w)") for f in (
+    "santiago de compostela", "san sebastian", "santiago bernabeu", "don simon", "ciudad real", "castilla y leon",
+    "castilla la mancha", "castilla-la mancha", "reina sofia", "virgen del rocio", "gregorio maranon", "ramon y cajal",
+    "severo ochoa", "doce de octubre", "santa lucia", "juan carlos i", "rey juan carlos", "principe de asturias",
+    "puerta del sol", "camp nou", "costa rica", "puerto rico", "san francisco", "santa cruz", "los angeles",
+    "marques de valdecilla", "miguel servet", "lozano blesa", "clara campoamor")]
+RE_LUGAR_ANTES = re.compile(
+    r"(?:hospital|cl[ií]nica|calle|c/|avenida|avda\.?|av\.|plaza|pza\.|paseo|ronda|traves[ií]a|camino|carretera|colegio|"
+    r"instituto|ies|ceip|cp|universidad|estadio|fundaci[oó]n|museo|teatro|premios?|aeropuerto|parque|residencia|"
+    r"polideportivo|centro\s+de\s+salud|pabell[oó]n|biblioteca|auditorio|edificio|torre|barrio|urbanizaci[oó]n)"
+    r"(?:\s+(?:universitario|cl[ií]nico|general|provincial|comarcal|p[uú]blico|municipal|nacional|internacional|de|del|la|el|los|las))*"
+    r"\s*$", re.IGNORECASE)
+
+
+def no_es_persona(h, texto):
+    """Descarta falsos positivos típicos de nombre: «San Juan», «Miércoles Santo», «Santiago de Compostela»,
+    «Hospital Gregorio Marañón», «Calle Juan Bravo», «Don Simón»…"""
+    t = _sin_tildes(re.sub(r"\s+", " ", h.texto).strip().lower())
+    palabras = t.split()
+    if not palabras:
+        return True
+    if palabras[0] in _NO_PERSONA_INICIO:
+        return True
+    antes = texto[max(0, h.inicio - 45):h.inicio]
+    if RE_LUGAR_ANTES.search(antes):
+        return True
+    if re.search(r"(?:^|\s)(?:san|santa|santo|sant|virgen|nuestra\s+se[ñn]ora)\s*$", antes, re.IGNORECASE):
+        return True
+    contexto = _sin_tildes((antes[-12:] + h.texto + texto[h.fin:h.fin + 20]).lower())
+    return any(f.search(contexto) for f in _NO_PERSONA_FRASES)
 
 
 def _detecta_nombres(texto: str):
     hallazgos = []
     for patron in (RE_TITULO, RE_ETIQUETA_NOMBRE, RE_NOMBRE_JAUNA):
         for m in patron.finditer(texto):
+            if patron is RE_ETIQUETA_NOMBRE:
+                # «Responsable Comercial», «Cliente Preferente»: sin «:» detrás de la etiqueta, solo si parece un nombre
+                separador = texto[m.start():m.start(1)]
+                if not re.search(r"[:\-]", separador) and not _tiene_nombre_conocido(m.group(1)):
+                    continue
             hallazgos.append(Hallazgo(m.start(1), m.end(1), "PERSONA", m.group(1)))
     for m in RE_SECUENCIA.finditer(texto):
         palabras = re.findall(_PAL, m.group(0))
@@ -305,6 +353,35 @@ class DetectorNombresIA:
     def idiomas_disponibles(self):
         return [NOMBRES_IDIOMA[i] for i in ("es", "en", "ca") if self._cargar(i) is not None]
 
+    def _valorar(self, texto, ini, txt):
+        """Decide si un trozo marcado como persona por la IA lo es de verdad."""
+        izq = len(txt) - len(txt.lstrip())
+        ini, txt = ini + izq, txt.strip()
+        palabras = txt.split()
+        if not palabras:
+            return None
+        claves = [_sin_tildes(p.lower().strip(".,")) for p in palabras]
+        mayus = sum(1 for p in palabras if p[:1].isupper())
+        conocido = any(c in NOMBRES_SET or c in APELLIDOS_SET for c in claves)
+        # En textos cortos sin frase alrededor (celdas, títulos, líneas de un formulario) la IA confunde mucho:
+        # «Plan Estratégico», «Tornillo Hexagonal», «Online Subscription». Ahí solo vale con un nombre conocido.
+        a = texto.rfind("\n", 0, ini) + 1
+        b = texto.find("\n", ini + len(txt))
+        linea = texto[a:b if b >= 0 else len(texto)]
+        corto = len(texto.split()) <= 6 or len(linea.split()) <= 6
+        if not conocido:
+            if mayus < 2 or len(palabras) > 6 or corto:
+                return None
+            if not all(_forma_de_nombre(p) for p in palabras) or any(c in _NO_NOMBRE_IA for c in claves):
+                return None
+        m = re.match(rf"{TITULOS}\s+", txt)
+        if m:
+            ini, txt = ini + m.end(), txt[m.end():]
+        txt = re.sub(r"['’]s$", "", txt)  # «John's» -> «John»
+        if len(txt.strip()) < 2:
+            return None
+        return Hallazgo(ini, ini + len(txt), "PERSONA", txt)
+
     def detecta(self, texto: str):
         if not self.nlp or not texto.strip():
             return []
@@ -315,18 +392,48 @@ class DetectorNombresIA:
         for ent in nlp(texto[:1_000_000]).ents:
             if ent.label_ not in ("PER", "PERSON"):
                 continue
-            palabras = ent.text.split()
-            claves = [_sin_tildes(p.lower().strip(".,")) for p in palabras]
-            mayus = sum(1 for p in palabras if p[:1].isupper())
-            if (mayus >= 2 and len(palabras) <= 6) or any(c in NOMBRES_SET or c in APELLIDOS_SET for c in claves):
-                ini, txt = ent.start_char, ent.text
-                m = re.match(rf"{TITULOS}\s+", txt)
-                if m:
-                    ini, txt = ini + m.end(), txt[m.end():]
-                txt = re.sub(r"['’]s$", "", txt)  # «John's» -> «John»
-                if len(txt.strip()) >= 2:
-                    res.append(Hallazgo(ini, ini + len(txt), "PERSONA", txt))
+            # La IA a veces une varias líneas de un PDF o formulario («Mónica San Vicente\nCliente\nUniversidad»):
+            # cada línea se valora por separado.
+            pos = ent.start_char
+            for trozo in ent.text.split("\n"):
+                ini_t = pos
+                pos += len(trozo) + 1
+                h = self._valorar(texto, ini_t, trozo)
+                if h:
+                    res.append(h)
         return res
+
+
+_NO_NOMBRE_IA = set("""online subscription fixed user users per sub edu server standard core licensing license volume unified
+planner enterprise premium business professional basic plan suite cloud office apps app student faculty staff
+cliente clientes universidad contrato campus numero total subtotal precio fecha iva factura presupuesto referencia
+denominacion cantidad email correo telefono direccion edificio poblacion apellido apellidos nombre firma importe
+concepto unidad unidades descripcion producto servicio servicios oferta pedido codigo ref tipo modelo version""".split())
+
+
+def _recortar_persona(h):
+    """Quita palabras que no son de nombre pegadas al principio o al final: «Apellido Jesús Pérez» -> «Jesús Pérez»,
+    «Mónica Sanz Cliente Universidad» -> «Mónica Sanz» (pasa en PDF y formularios, donde las líneas se juntan)."""
+    trozos = [(m.start(), m.end(), _sin_tildes(m.group(0).lower().strip(".,;:()"))) for m in re.finditer(r"\S+", h.texto)]
+    while trozos and trozos[0][2] in _NO_NOMBRE_IA:
+        trozos.pop(0)
+    for i, t in enumerate(trozos):
+        if i > 0 and t[2] in _NO_NOMBRE_IA:
+            trozos = trozos[:i]
+            break
+    if not trozos:
+        return None
+    a, b = trozos[0][0], trozos[-1][1]
+    txt = h.texto[a:b].rstrip(",;:")
+    if len(txt) < 2:
+        return None
+    return Hallazgo(h.inicio + a, h.inicio + a + len(txt), h.tipo, txt)
+
+
+def _forma_de_nombre(palabra):
+    """Palabra con forma de nombre propio: «García», «GARCÍA», «O'Neill», «Jean-Luc». No «VL», «A3», «M365»."""
+    p = palabra.strip(".,;:()")
+    return bool(re.fullmatch(r"[^\W\d_]+(?:['’\-][^\W\d_]+)*", p)) and (len(p) >= 3 or p.lower() in ("de", "la", "y", "i", "e"))
 
 
 def detectar(texto: str, activas: set, personalizadas=(), excluidas=(), ia: DetectorNombresIA = None, ocr=False,
@@ -373,12 +480,14 @@ def detectar(texto: str, activas: set, personalizadas=(), excluidas=(), ia: Dete
             for m in patron.finditer(texto):
                 hallazgos.append(Hallazgo(m.start(1), m.end(1), tipo, m.group(1)))
     if "PERSONA" in activas:
-        hallazgos += _detecta_nombres(texto)
+        personas = _detecta_nombres(texto)
         if ia is not None and ia.disponible:
-            hallazgos += ia.detecta(texto)
+            personas += ia.detecta(texto)
+        personas = [r for r in (_recortar_persona(h) for h in personas) if r is not None]
+        hallazgos += [h for h in personas if not no_es_persona(h, texto)]
 
-    excl = {e.strip().lower() for e in excluidas if e.strip()}
-    hallazgos = [h for h in hallazgos if h.texto.strip().lower() not in excl]
+    excl = {re.sub(r"\s+", " ", e.strip().lower()) for e in excluidas if e.strip()}
+    hallazgos = [h for h in hallazgos if re.sub(r"\s+", " ", h.texto.strip().lower()) not in excl]
     forz = {re.sub(r"\s+", " ", t.strip().lower()) for t in (forzados or {})}
 
     # Resolver solapamientos: prioridad a personalizados, luego a los más largos

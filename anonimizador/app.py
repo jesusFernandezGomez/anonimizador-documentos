@@ -366,16 +366,17 @@ class App:
         ctk.CTkSwitch(der, text="Crear informe de anonimización en PDF (RGPD)", variable=self.var_informe, font=fuente(12)
                       ).pack(anchor="w", padx=10, pady=2)
 
-        ctk.CTkLabel(der, text="Ocultar siempre (una por línea o separadas por comas)", font=fuente(12, "bold"),
-                     anchor="w").pack(fill="x", padx=10, pady=(10, 2))
-        self.txt_pers = ctk.CTkTextbox(der, height=60, font=fuente(12), border_width=1, border_color=BORDE)
+        ctk.CTkLabel(der, text="Mis listas (se recuerdan entre usos). Una por línea o separadas por comas.",
+                     font=fuente(11), text_color=TEXTO_SUAVE, anchor="w").pack(fill="x", padx=10, pady=(10, 0))
+        ctk.CTkLabel(der, text="Ocultar siempre", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(4, 2))
+        self.txt_pers = ctk.CTkTextbox(der, height=70, font=fuente(12), border_width=1, border_color=BORDE)
         self.txt_pers.insert("1.0", self.cfg.get("personalizadas", ""))
         self.txt_pers.pack(fill="x", padx=10)
-        ctk.CTkLabel(der, text="No ocultar nunca", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(8, 2))
-        self.ent_excl = ctk.CTkEntry(der, font=fuente(12), placeholder_text="p. ej. Madrid, Banco Santander")
-        if self.cfg.get("excluidas"):
-            self.ent_excl.insert(0, self.cfg["excluidas"])
-        self.ent_excl.pack(fill="x", padx=10, pady=(0, 14))
+        ctk.CTkLabel(der, text="No ocultar nunca  (p. ej. Madrid, Banco Santander, tu empresa)", font=fuente(12, "bold"),
+                     anchor="w").pack(fill="x", padx=10, pady=(8, 2))
+        self.txt_excl = ctk.CTkTextbox(der, height=70, font=fuente(12), border_width=1, border_color=BORDE)
+        self.txt_excl.insert("1.0", self.cfg.get("excluidas", ""))
+        self.txt_excl.pack(fill="x", padx=10, pady=(0, 14))
 
         pie = ctk.CTkFrame(self.p1, fg_color="transparent")
         pie.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
@@ -440,7 +441,7 @@ class App:
         marco = ctk.CTkFrame(t, fg_color="transparent")
         marco.pack(fill="both", expand=True, padx=16, pady=(4, 8))
         cols = ("ok", "tipo", "dato", "sust", "veces", "archivos")
-        self.tabla = ttk.Treeview(marco, columns=cols, show="headings", style="Rev.Treeview", selectmode="browse")
+        self.tabla = ttk.Treeview(marco, columns=cols, show="headings", style="Rev.Treeview", selectmode="extended")
         for c, txt, ancho, st in (("ok", "Ocultar", 70, False), ("tipo", "Tipo", 185, False), ("dato", "Dato detectado", 300, True),
                                   ("sust", "Se sustituye por", 150, False), ("veces", "Veces", 60, False),
                                   ("archivos", "Archivo(s)", 220, True)):
@@ -453,13 +454,24 @@ class App:
         self.tabla.bind("<Button-1>", self._clic_tabla)
         self.tabla.bind("<space>", self._espacio_tabla)
         self.tabla.bind("<<TreeviewSelect>>", self._mostrar_contexto)
+        self.tabla.bind("<Button-3>", self._menu_tabla)
+        self.tabla.bind("<Control-a>", lambda e: (self.tabla.selection_set(self.tabla.get_children()), "break")[1])
         self._estilo_tabla()
+        listas = ctk.CTkFrame(t, fg_color="transparent")
+        listas.pack(fill="x", padx=16, pady=(0, 6))
+        ctk.CTkLabel(listas, text="Con lo seleccionado:", font=fuente(12, "bold")).pack(side="left")
+        boton_secundario(listas, text="🚫  No ocultar nunca", width=150,
+                         command=lambda: self._recordar_seleccion(False)).pack(side="left", padx=(8, 4))
+        boton_secundario(listas, text="🔒  Ocultar siempre", width=150,
+                         command=lambda: self._recordar_seleccion(True)).pack(side="left", padx=4)
+        ctk.CTkLabel(listas, text="Se guarda en tus listas y se aplica la próxima vez sin tener que revisarlo.",
+                     font=fuente(11), text_color=TEXTO_SUAVE).pack(side="left", padx=8)
         self.lbl_contexto = ctk.CTkLabel(t, text="Selecciona una fila para ver dónde aparece el dato.", font=fuente(12),
                                          fg_color=("#f8fafc", "#273244"), corner_radius=8, anchor="w", justify="left",
                                          wraplength=980, text_color=TEXTO)
         self.lbl_contexto.pack(fill="x", padx=16, pady=(0, 6), ipady=8, ipadx=8)
         ctk.CTkLabel(t, text="Haz clic en una fila para marcarla o desmarcarla (o usa la barra espaciadora). "
-                     "Lo desmarcado se deja tal cual en el documento.",
+                     "Lo desmarcado se deja tal cual en el documento. Ctrl/Mayús + clic o clic derecho: varias filas y más opciones.",
                      font=fuente(11), text_color=TEXTO_SUAVE).pack(anchor="w", padx=16, pady=(0, 12))
 
         pie = ctk.CTkFrame(self.p2, fg_color="transparent")
@@ -1012,6 +1024,33 @@ class App:
         self.carpeta_salida = r or ""
         self._actualizar_salida()
 
+    @staticmethod
+    def _lista(caja):
+        bruto = caja.get("1.0", "end").replace("\n", ",")
+        return [x.strip() for x in bruto.split(",") if x.strip()]
+
+    def _lista_nunca(self):
+        return self._lista(self.txt_excl)
+
+    def _anadir_a_lista(self, caja, valores):
+        """Añade valores (sin repetir) a una de mis listas y la guarda."""
+        actuales = self._lista(caja)
+        bajos = {a.lower() for a in actuales}
+        nuevos = [v for v in valores if v.strip() and v.strip().lower() not in bajos]
+        if not nuevos:
+            return 0
+        texto = caja.get("1.0", "end").strip()
+        caja.delete("1.0", "end")
+        caja.insert("1.0", "\n".join(([texto] if texto else []) + nuevos))
+        self._guardar_preferencias()
+        return len(nuevos)
+
+    def _quitar_de_lista(self, caja, valores):
+        quitar = {v.strip().lower() for v in valores}
+        restantes = [x for x in self._lista(caja) if x.lower() not in quitar]
+        caja.delete("1.0", "end")
+        caja.insert("1.0", "\n".join(restantes))
+
     def _personalizadas(self):
         bruto = self.txt_pers.get("1.0", "end").replace("\n", ",")
         return [x.strip() for x in bruto.split(",") if x.strip()]
@@ -1020,7 +1059,7 @@ class App:
         self.cfg.update({
             "categorias": {k: v.get() for k, v in self.vars.items()},
             "personalizadas": self.txt_pers.get("1.0", "end").strip(),
-            "excluidas": self.ent_excl.get(),
+            "excluidas": self.txt_excl.get("1.0", "end").strip(),
             "usar_ia": self.var_ia.get(),
             "modo": MODOS.get(self.modo.get(), "etiqueta"),
             "carpeta_salida": self.carpeta_salida,
@@ -1044,7 +1083,7 @@ class App:
     def _nuevo_anonimizador(self):
         activas = {k for k, v in self.vars.items() if v.get()}
         ia = self.ia if (self.var_ia.get() and self.ia is not None and self.ia.disponible) else None
-        an = Anonimizador(activas, self._personalizadas(), self.ent_excl.get().split(","), modo=self.cfg["modo"], ia=ia)
+        an = Anonimizador(activas, self._personalizadas(), self._lista_nunca(), modo=self.cfg["modo"], ia=ia)
         an.opciones = {"ocr": self.var_ocr.get(), "imagenes": self._modo_img(), "capa_ocr": True,
                       "limpiar": self.var_limpiar.get()}
         return an
@@ -1212,6 +1251,8 @@ class App:
     def _clic_tabla(self, evento):
         if self.tabla.identify_region(evento.x, evento.y) != "cell":
             return
+        if evento.state & 0x0005:   # Ctrl o Mayús: seleccionar varias filas sin cambiar marcas
+            return
         fila = self.tabla.identify_row(evento.y)
         if fila:
             self._alternar(fila)
@@ -1221,6 +1262,55 @@ class App:
         sel = self.tabla.selection()
         if sel:
             self._alternar(sel[0])
+
+    def _menu_tabla(self, evento):
+        fila = self.tabla.identify_row(evento.y)
+        if not fila:
+            return
+        if fila not in self.tabla.selection():
+            self.tabla.selection_set(fila)
+        menu = tk.Menu(self.root, tearoff=0)
+        n = len(self.tabla.selection())
+        extra = f" ({n} filas)" if n > 1 else ""
+        menu.add_command(label=f"No ocultar nunca{extra}: recordar", command=lambda: self._recordar_seleccion(False))
+        menu.add_command(label=f"Ocultar siempre{extra}: recordar", command=lambda: self._recordar_seleccion(True))
+        menu.add_separator()
+        menu.add_command(label="Marcar", command=lambda: self._marcar_seleccion(True))
+        menu.add_command(label="Desmarcar", command=lambda: self._marcar_seleccion(False))
+        try:
+            menu.tk_popup(evento.x_root, evento.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def _marcar_seleccion(self, valor):
+        sel = self.tabla.selection()
+        for etq in sel:
+            self.marcados[etq] = valor
+        self._rellenar_tabla()
+        self.tabla.selection_set([e for e in sel if self.tabla.exists(e)])
+
+    def _recordar_seleccion(self, ocultar):
+        sel = list(self.tabla.selection())
+        if not sel:
+            self.estado("Selecciona antes una o varias filas de la tabla.")
+            return
+        valores = [self.an.originales[e] for e in sel if self.an.tipo_de.get(e) != "IMAGEN"]
+        if ocultar:
+            self._quitar_de_lista(self.txt_excl, valores)
+            n = self._anadir_a_lista(self.txt_pers, valores)
+            if "PERSONALIZADO" in self.vars:
+                self.vars["PERSONALIZADO"].set(True)
+            self._guardar_preferencias()
+            self.estado(f"{n} dato(s) añadidos a «Ocultar siempre».")
+        else:
+            self._quitar_de_lista(self.txt_pers, valores)
+            n = self._anadir_a_lista(self.txt_excl, valores)
+            self._guardar_preferencias()
+            self.estado(f"{n} dato(s) añadidos a «No ocultar nunca».")
+        self._marcar_seleccion(ocultar)
+        self.an.excluidas = self._lista_nunca()
+        self.an.personalizadas = self._personalizadas()
 
     def _marcar_todo(self, valor):
         for etq in self.tabla.get_children():

@@ -1,4 +1,4 @@
-ANONIMIZADOR DE DOCUMENTOS  v4.4.0  (100 % local)
+ANONIMIZADOR DE DOCUMENTOS  v4.5.0  (100 % local)
 =============================================================
 
 Quita los datos personales de PDF (también escaneados), Word, Excel, PowerPoint,
@@ -10,11 +10,20 @@ CREAR EL INSTALADOR (solo la primera vez)
   2. Doble clic en CREAR_INSTALADOR.bat.
      - Si no tienes Python 3.12 lo instala; en ese caso vuelve a hacer doble clic al terminar.
      - Descarga los componentes, pasa las pruebas automáticas, crea el programa
-       y genera  dist\Anonimizador_Setup_4.4.0.exe
-  3. Ejecuta Anonimizador_Setup_4.4.0.exe: se instala como cualquier programa
+       y genera  dist\Anonimizador_Setup_4.5.0.exe
+  3. Ejecuta Anonimizador_Setup_4.5.0.exe: se instala como cualquier programa
      (menú Inicio, icono en el Escritorio y desinstalador en Configuración > Aplicaciones).
      No hace falta ser administrador.
   Ese instalador puedes copiarlo a otros PCs con Windows 10/11 sin repetir el paso 2.
+
+NOVEDADES DE LA VERSIÓN 4.5
+  - Listas que se recuerdan: «Ocultar siempre» y «No ocultar nunca». En la revisión, selecciona
+    una o varias filas (Ctrl/Mayús + clic) y pulsa «No ocultar nunca» u «Ocultar siempre»
+    (también con clic derecho). La próxima vez se aplican solas.
+  - Menos falsos nombres: la IA ya no marca como personas productos, celdas sueltas, cargos,
+    fiestas, lugares con nombre de santo ni líneas de formulario juntadas.
+  - Correos de Outlook (.msg) probados con archivos reales: textos con codificación errónea,
+    correos adjuntos dentro de otros, nombres en De/Para/CC y nombres partidos en el HTML.
 
 NOVEDADES DE LA VERSIÓN 4.4
   - Aviso de versiones nuevas: al arrancar, el programa comprueba si hay una versión estable
