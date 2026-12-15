@@ -8,9 +8,9 @@
 
 A Windows desktop app that anonymizes documents **locally: your documents never leave your PC**, so you can upload them to an AI tool without personal data. Afterwards it restores the real data in the AI's answer.
 
-The user interface is in Spanish. Detection works for Spanish, Catalan, Galician, Basque and English text.
+The user interface is available in English and Spanish (menu at the top right; the first time it follows the Windows language). Detection works for Spanish, Catalan, Galician, Basque and English text.
 
-**Stable version:** 4.6.0
+**Stable version:** 4.7.0
 
 ![Reviewing the detected data](docs/capturas/2_revisar.png)
 

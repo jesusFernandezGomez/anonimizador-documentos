@@ -111,7 +111,12 @@ class GeneradorSeudonimos:
                 return self.rnd.choice(APELLIDOS) if _es_apellido(original) else nombre
             ap = self.rnd.sample(APELLIDOS, 2)
             return f"{nombre} {ap[0]}" if n == 2 else f"{nombre} {ap[0]} {ap[1]}"
-        v = self._unico(fab)
+
+        def parecido():
+            # de varios candidatos, el de longitud más parecida: en un PDF cabe en el mismo hueco sin encoger la letra
+            candidatos = [fab() for _ in range(10)]
+            return min(candidatos, key=lambda c: abs(len(c) - len(original.strip())))
+        v = self._unico(parecido)
         return _como(original, v) if v else None
 
     def dni(self, original):

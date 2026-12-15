@@ -23,6 +23,8 @@ import customtkinter as ctk
 from . import __version__
 from .detectores import CATEGORIAS, PERFILES, SECTOR, Anonimizador, Restaurador, crear_detector_nombres, restaurar_texto
 from . import actualizaciones
+from . import i18n
+from .i18n import _
 from .comprobacion import comprobar, resumen as resumen_comprobacion
 from .informe import generar_informe
 from .procesadores import FORMATOS, anonimizar_archivo, extraer_texto
@@ -51,7 +53,6 @@ CONFIG = DATOS / "config.json"
 LOG = DATOS / "anonimizador.log"
 CLAVES = DATOS / "claves"
 
-MODOS = {"Etiquetas": "etiqueta", "Seudónimos": "seudonimo", "Tachado": "tachado"}
 REPO = "https://github.com/jesusFernandezGomez/anonimizador-documentos"
 PRIMARIO = ("#2563eb", "#3b82f6")
 PRIMARIO_HOVER = ("#1d4ed8", "#2563eb")
@@ -78,12 +79,35 @@ def cargar_config():
         return {}
 
 
+i18n.establecer(cargar_config().get("idioma"))
+MODOS = {_("Etiquetas"): "etiqueta", _("Seudónimos"): "seudonimo", _("Tachado"): "tachado"}
+TEMAS = {"System": _("Sistema"), "Light": _("Claro"), "Dark": _("Oscuro")}
+IMAGENES = {"auto": _("Solo con datos"), "todas": _("Todas"), "no": _("No tocar")}
+PERFIL_ETQ = {k: _(k) for k in list(PERFILES) + ["Personalizado"]}
+TODOS_TIPOS = _("Todos los tipos")
+
+
+def nombre_categoria(clave):
+    return _(CATEGORIAS[clave][1])
+
+
 def guardar_config(cfg):
     try:
         DATOS.mkdir(parents=True, exist_ok=True)
         CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
+
+
+def reiniciar():
+    """Vuelve a abrir el programa (tras cambiar el idioma)."""
+    try:
+        if getattr(sys, "frozen", False):
+            subprocess.Popen([sys.executable])
+        else:
+            subprocess.Popen([sys.executable, "-m", "anonimizador.app"])
+    except Exception:
+        registrar_error()
 
 
 def registrar_error():
@@ -153,7 +177,7 @@ class App:
                 self.root.TkdndVersion = TkinterDnD._require(self.root)
             except Exception:
                 pass
-        self.root.title(f"{APP} de documentos")
+        self.root.title(_('{0} de documentos').format(APP))
         self.root.geometry("1100x800")
         self.root.minsize(960, 680)
         self.root.configure(fg_color=FONDO)
@@ -178,9 +202,9 @@ class App:
         self.tabs = ctk.CTkTabview(self.root, fg_color="transparent", segmented_button_selected_color=PRIMARIO,
                                    segmented_button_selected_hover_color=PRIMARIO_HOVER, anchor="w")
         self.tabs.pack(fill="both", expand=True, padx=18, pady=(0, 4))
-        self.tab_anon = self.tabs.add("  Documentos  ")
-        self.tab_texto = self.tabs.add("  Texto rápido  ")
-        self.tab_rest = self.tabs.add("  Restaurar respuesta de la IA  ")
+        self.tab_anon = self.tabs.add(_("  Documentos  "))
+        self.tab_texto = self.tabs.add(_("  Texto rápido  "))
+        self.tab_rest = self.tabs.add(_("  Restaurar respuesta de la IA  "))
         try:
             self.tabs._segmented_button.configure(font=fuente(13, "bold"))
         except Exception:
@@ -216,22 +240,25 @@ class App:
         except Exception:
             registrar_error()
         textos = ctk.CTkFrame(cab, fg_color="transparent")
-        textos.pack(side="left")
-        ctk.CTkLabel(textos, text="Anonimizador de documentos", font=fuente(22, "bold")).pack(anchor="w")
-        ctk.CTkLabel(textos, text="Prepara PDF, Word y Excel para subirlos a la IA sin datos personales  ·  100 % local: tus documentos no salen del PC",
-                     font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w")
-        boton_secundario(cab, text="Acerca de", width=90, command=self.acerca_de).pack(side="right")
-        boton_secundario(cab, text="?  Ayuda", width=80, command=self.bienvenida).pack(side="right", padx=(8, 0))
-        tema = ctk.CTkOptionMenu(cab, values=["Sistema", "Claro", "Oscuro"], width=110, command=self.cambiar_tema)
-        tema.set({"System": "Sistema", "Light": "Claro", "Dark": "Oscuro"}.get(self.cfg.get("tema", "System"), "Sistema"))
+        ctk.CTkLabel(textos, text=_('Anonimizador de documentos'), font=fuente(22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(textos, text=_('Prepara PDF, Word y Excel para subirlos a la IA sin datos personales  ·  100 % local: tus documentos no salen del PC'),
+                     font=fuente(12), text_color=TEXTO_SUAVE, wraplength=560, justify="left").pack(anchor="w")
+        boton_secundario(cab, text=_('Acerca de'), width=90, command=self.acerca_de).pack(side="right")
+        boton_secundario(cab, text=_('?  Ayuda'), width=80, command=self.bienvenida).pack(side="right", padx=(8, 0))
+        tema = ctk.CTkOptionMenu(cab, values=list(TEMAS.values()), width=110, command=self.cambiar_tema)
+        tema.set(TEMAS.get(self.cfg.get("tema", "System"), TEMAS["System"]))
         tema.pack(side="right", padx=8)
+        idioma = ctk.CTkOptionMenu(cab, values=list(i18n.IDIOMAS.values()), width=100, command=self.cambiar_idioma)
+        idioma.set(i18n.IDIOMAS[i18n.actual()])
+        idioma.pack(side="right")
+        textos.pack(side="left", fill="x", expand=True)  # al final, para que los menús de la derecha no se encojan
 
     def _barra_estado(self):
         barra = ctk.CTkFrame(self.root, fg_color="transparent", height=28)
         barra.pack(fill="x", padx=24, pady=(0, 10))
-        self.lbl_estado = ctk.CTkLabel(barra, text="Listo", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
+        self.lbl_estado = ctk.CTkLabel(barra, text=_('Listo'), font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
         self.lbl_estado.pack(side="left")
-        self.lbl_ia = ctk.CTkLabel(barra, text="Cargando IA local de nombres…", font=fuente(12), text_color=TEXTO_SUAVE)
+        self.lbl_ia = ctk.CTkLabel(barra, text=_('Cargando IA local de nombres…'), font=fuente(12), text_color=TEXTO_SUAVE)
         self.lbl_ia.pack(side="right")
         self.barra = ctk.CTkProgressBar(barra, width=220, progress_color=PRIMARIO)
         self.barra.set(0)
@@ -256,16 +283,16 @@ class App:
         self.p1.grid_columnconfigure(1, weight=1, uniform="c")
         self.p1.grid_rowconfigure(0, weight=1)
 
-        izq = Tarjeta(self.p1, "1. Elige los documentos")
+        izq = Tarjeta(self.p1, _("1. Elige los documentos"))
         izq.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
         self.zona = ctk.CTkFrame(izq, fg_color=("#eff6ff", "#172554"), corner_radius=12, border_width=2,
                                  border_color=("#93c5fd", "#1e40af"), height=150, cursor="hand2")
         self.zona.pack(fill="x", padx=16, pady=(0, 10))
         self.zona.pack_propagate(False)
         ctk.CTkLabel(self.zona, text="⇪", font=fuente(34), text_color=PRIMARIO).pack(pady=(18, 0))
-        ctk.CTkLabel(self.zona, text="Arrastra aquí archivos o carpetas" if HAY_DND else "Haz clic para elegir archivos",
+        ctk.CTkLabel(self.zona, text=_('Arrastra aquí archivos o carpetas') if HAY_DND else _('Haz clic para elegir archivos'),
                      font=fuente(15, "bold")).pack()
-        ctk.CTkLabel(self.zona, text="o haz clic para buscarlos  ·  PDF, Word, Excel, PowerPoint, correos y más",
+        ctk.CTkLabel(self.zona, text=_('o haz clic para buscarlos  ·  PDF, Word, Excel, PowerPoint, correos y más'),
                      font=fuente(12), text_color=TEXTO_SUAVE).pack()
         widgets = [self.zona] + list(self.zona.winfo_children())
         for w in list(widgets):
@@ -283,7 +310,7 @@ class App:
         cab.pack(fill="x", padx=16)
         self.lbl_num = ctk.CTkLabel(cab, text="", font=fuente(12), text_color=TEXTO_SUAVE)
         self.lbl_num.pack(side="left")
-        ctk.CTkButton(cab, text="Vaciar lista", width=90, height=26, fg_color="transparent", text_color=TEXTO_SUAVE,
+        ctk.CTkButton(cab, text=_('Vaciar lista'), width=90, height=26, fg_color="transparent", text_color=TEXTO_SUAVE,
                       hover_color=BORDE, command=self.vaciar).pack(side="right")
         self.lista = ctk.CTkScrollableFrame(izq, fg_color="transparent")
         self.lista.pack(fill="both", expand=True, padx=10, pady=(4, 10))
@@ -291,22 +318,22 @@ class App:
 
         salida = ctk.CTkFrame(izq, fg_color="transparent")
         salida.pack(fill="x", padx=16, pady=(0, 14))
-        ctk.CTkLabel(salida, text="Guardar en:", font=fuente(12)).pack(side="left")
+        ctk.CTkLabel(salida, text=_('Guardar en:'), font=fuente(12)).pack(side="left")
         self.lbl_salida = ctk.CTkLabel(salida, text="", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
         self.lbl_salida.pack(side="left", padx=6, fill="x", expand=True)
-        ctk.CTkButton(salida, text="Cambiar…", width=80, height=26, command=self.elegir_salida).pack(side="right")
+        ctk.CTkButton(salida, text=_('Cambiar…'), width=80, height=26, command=self.elegir_salida).pack(side="right")
         self._actualizar_salida()
 
-        marco_der = Tarjeta(self.p1, "2. Qué quieres ocultar")
+        marco_der = Tarjeta(self.p1, _("2. Qué quieres ocultar"))
         marco_der.grid(row=0, column=1, sticky="nsew")
         der = ctk.CTkScrollableFrame(marco_der, fg_color="transparent")
         der.pack(fill="both", expand=True, padx=(0, 4), pady=(0, 8))
         fila_perfil = ctk.CTkFrame(der, fg_color="transparent")
         fila_perfil.pack(fill="x", padx=10, pady=(0, 6))
-        ctk.CTkLabel(fila_perfil, text="Perfil:", font=fuente(12, "bold")).pack(side="left")
-        self.perfil = ctk.CTkSegmentedButton(fila_perfil, values=list(PERFILES) + ["Personalizado"], font=fuente(12),
+        ctk.CTkLabel(fila_perfil, text=_('Perfil:'), font=fuente(12, "bold")).pack(side="left")
+        self.perfil = ctk.CTkSegmentedButton(fila_perfil, values=list(PERFIL_ETQ.values()), font=fuente(12),
                                              selected_color=PRIMARIO, command=self.aplicar_perfil)
-        self.perfil.set(self.cfg.get("perfil", "General"))
+        self.perfil.set(PERFIL_ETQ.get(self.cfg.get("perfil", "General"), PERFIL_ETQ["General"]))
         self.perfil.pack(side="left", padx=8, fill="x", expand=True)
         cajas = ctk.CTkFrame(der, fg_color="transparent")
         cajas.pack(fill="x", padx=10)
@@ -315,64 +342,61 @@ class App:
         generales = [k for k in CATEGORIAS if k not in SECTOR]
         sectoriales = [k for k in CATEGORIAS if k in SECTOR]
         fila = 0
-        for grupo, claves in (("", generales), ("Datos de sector", sectoriales)):
+        for grupo, claves in (("", generales), (_("Datos de sector"), sectoriales)):
             if grupo:
                 ctk.CTkLabel(cajas, text=grupo, font=fuente(11, "bold"), text_color=TEXTO_SUAVE).grid(
                     row=fila, column=0, columnspan=2, sticky="w", pady=(8, 0))
                 fila += 1
             for i, clave in enumerate(claves):
-                _, desc, defecto = CATEGORIAS[clave]
+                desc, defecto = nombre_categoria(clave), CATEGORIAS[clave][2]
                 v = tk.BooleanVar(value=guardadas.get(clave, defecto))
                 self.vars[clave] = v
                 ctk.CTkCheckBox(cajas, text=desc, variable=v,
                                 font=fuente(12), checkbox_width=18, checkbox_height=18,
-                                command=lambda: self.perfil.set("Personalizado")
+                                command=lambda: self.perfil.set(PERFIL_ETQ["Personalizado"])
                                 ).grid(row=fila + i // 2, column=i % 2, sticky="w", padx=(0, 10), pady=2)
             fila += (len(claves) + 1) // 2
 
         self.var_ia = tk.BooleanVar(value=self.cfg.get("usar_ia", True))
-        self.sw_ia = ctk.CTkSwitch(der, text="IA local para nombres (más precisa)", variable=self.var_ia,
+        self.sw_ia = ctk.CTkSwitch(der, text=_('IA local para nombres (más precisa)'), variable=self.var_ia,
                                    font=fuente(12), state="disabled")
         self.sw_ia.pack(anchor="w", padx=10, pady=(10, 2))
 
-        ctk.CTkLabel(der, text="Cómo sustituir los datos", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
+        ctk.CTkLabel(der, text=_('Cómo sustituir los datos'), font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
         self.modo = ctk.CTkSegmentedButton(der, values=list(MODOS), selected_color=PRIMARIO, font=fuente(12))
-        self.modo.set(next((k for k, v in MODOS.items() if v == self.cfg.get("modo")), "Etiquetas"))
+        self.modo.set(next((k for k, v in MODOS.items() if v == self.cfg.get("modo")), _("Etiquetas")))
         self.modo.pack(fill="x", padx=10)
-        ctk.CTkLabel(der, text="Etiquetas: [PERSONA_1]. Seudónimos: datos inventados y realistas (Lucía Romero, "
-                               "un DNI falso…). Con ambos la IA entiende quién es quién y luego recuperas los datos "
-                               "reales. Tachado: ████, sin vuelta atrás.",
+        ctk.CTkLabel(der, text=_('Etiquetas: [PERSONA_1]. Seudónimos: datos inventados y realistas (Lucía Romero, un DNI falso…). Con ambos la IA entiende quién es quién y luego recuperas los datos reales. Tachado: ████, sin vuelta atrás.'),
                      font=fuente(11), text_color=TEXTO_SUAVE, wraplength=340, justify="left", anchor="w"
                      ).pack(fill="x", padx=10, pady=(2, 0))
 
-        ctk.CTkLabel(der, text="Fotos, firmas e imágenes", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
-        self.img_modo = ctk.CTkSegmentedButton(der, values=["Solo con datos", "Todas", "No tocar"],
+        ctk.CTkLabel(der, text=_('Fotos, firmas e imágenes'), font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(10, 2))
+        self.img_modo = ctk.CTkSegmentedButton(der, values=list(IMAGENES.values()),
                                                selected_color=PRIMARIO, font=fuente(12))
-        self.img_modo.set({"auto": "Solo con datos", "todas": "Todas", "no": "No tocar"}[self.cfg.get("imagenes", "auto")])
+        self.img_modo.set(IMAGENES.get(self.cfg.get("imagenes", "auto"), IMAGENES["auto"]))
         self.img_modo.pack(fill="x", padx=10)
-        ctk.CTkLabel(der, text="«Solo con datos» tapa las fotos con caras, las firmas y las imágenes con texto personal "
-                     "(p. ej. un DNI escaneado).", font=fuente(11), text_color=TEXTO_SUAVE, wraplength=340,
+        ctk.CTkLabel(der, text=_('«Solo con datos» tapa las fotos con caras, las firmas y las imágenes con texto personal (p. ej. un DNI escaneado).'), font=fuente(11), text_color=TEXTO_SUAVE, wraplength=340,
                      justify="left", anchor="w").pack(fill="x", padx=10, pady=(2, 0))
         self.var_ocr = tk.BooleanVar(value=self.cfg.get("ocr", True))
-        ctk.CTkSwitch(der, text="Leer PDF escaneados con OCR local", variable=self.var_ocr, font=fuente(12)
+        ctk.CTkSwitch(der, text=_('Leer PDF escaneados con OCR local'), variable=self.var_ocr, font=fuente(12)
                       ).pack(anchor="w", padx=10, pady=(8, 2))
         self.var_limpiar = tk.BooleanVar(value=self.cfg.get("limpiar", True))
-        ctk.CTkSwitch(der, text="Eliminar datos ocultos (comentarios, cambios, hojas y texto ocultos)",
+        ctk.CTkSwitch(der, text=_('Eliminar datos ocultos (comentarios, cambios, hojas y texto ocultos)'),
                       variable=self.var_limpiar, font=fuente(12)).pack(anchor="w", padx=10, pady=2)
         self.var_comprobar = tk.BooleanVar(value=self.cfg.get("comprobar", True))
-        ctk.CTkSwitch(der, text="Comprobación final antes de dar por terminado", variable=self.var_comprobar,
+        ctk.CTkSwitch(der, text=_('Comprobación final antes de dar por terminado'), variable=self.var_comprobar,
                       font=fuente(12)).pack(anchor="w", padx=10, pady=2)
         self.var_informe = tk.BooleanVar(value=self.cfg.get("informe", True))
-        ctk.CTkSwitch(der, text="Crear informe de anonimización en PDF (RGPD)", variable=self.var_informe, font=fuente(12)
+        ctk.CTkSwitch(der, text=_('Crear informe de anonimización en PDF (RGPD)'), variable=self.var_informe, font=fuente(12)
                       ).pack(anchor="w", padx=10, pady=2)
 
-        ctk.CTkLabel(der, text="Mis listas (se recuerdan entre usos). Una por línea o separadas por comas.",
+        ctk.CTkLabel(der, text=_('Mis listas (se recuerdan entre usos). Una por línea o separadas por comas.'),
                      font=fuente(11), text_color=TEXTO_SUAVE, anchor="w").pack(fill="x", padx=10, pady=(10, 0))
-        ctk.CTkLabel(der, text="Ocultar siempre", font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(4, 2))
+        ctk.CTkLabel(der, text=_('Ocultar siempre'), font=fuente(12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(4, 2))
         self.txt_pers = ctk.CTkTextbox(der, height=70, font=fuente(12), border_width=1, border_color=BORDE)
         self.txt_pers.insert("1.0", self.cfg.get("personalizadas", ""))
         self.txt_pers.pack(fill="x", padx=10)
-        ctk.CTkLabel(der, text="No ocultar nunca  (p. ej. Madrid, Banco Santander, tu empresa)", font=fuente(12, "bold"),
+        ctk.CTkLabel(der, text=_('No ocultar nunca  (p. ej. Madrid, Banco Santander, tu empresa)'), font=fuente(12, "bold"),
                      anchor="w").pack(fill="x", padx=10, pady=(8, 2))
         self.txt_excl = ctk.CTkTextbox(der, height=70, font=fuente(12), border_width=1, border_color=BORDE)
         self.txt_excl.insert("1.0", self.cfg.get("excluidas", ""))
@@ -380,10 +404,10 @@ class App:
 
         pie = ctk.CTkFrame(self.p1, fg_color="transparent")
         pie.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
-        self.btn_analizar = ctk.CTkButton(pie, text="Analizar documentos  →", height=46, font=fuente(15, "bold"),
+        self.btn_analizar = ctk.CTkButton(pie, text=_('Analizar documentos  →'), height=46, font=fuente(15, "bold"),
                                           fg_color=PRIMARIO, hover_color=PRIMARIO_HOVER, command=self.analizar)
         self.btn_analizar.pack(side="right")
-        ctk.CTkLabel(pie, text="Podrás revisar todo lo detectado antes de guardar.", font=fuente(12),
+        ctk.CTkLabel(pie, text=_('Podrás revisar todo lo detectado antes de guardar.'), font=fuente(12),
                      text_color=TEXTO_SUAVE).pack(side="right", padx=14)
 
     def _fila_archivo(self, ruta: Path, contenedor=None, boton=True):
@@ -401,16 +425,16 @@ class App:
             ctk.CTkButton(fila, text="✕", width=28, height=24, fg_color="transparent", text_color=TEXTO_SUAVE,
                           hover_color=("#fee2e2", "#7f1d1d"), command=lambda: self.quitar(ruta, fila)).pack(side="right", padx=6)
         else:
-            ctk.CTkButton(fila, text="Abrir", width=70, height=26, command=lambda: abrir(ruta)).pack(side="right", padx=8)
+            ctk.CTkButton(fila, text=_('Abrir'), width=70, height=26, command=lambda: abrir(ruta)).pack(side="right", padx=8)
         ctk.CTkLabel(fila, text=tam, font=fuente(11), text_color=TEXTO_SUAVE).pack(side="right", padx=8)
 
     def _actualizar_num(self):
         n = len(self.archivos)
-        self.lbl_num.configure(text="Todavía no has añadido archivos" if n == 0 else
-                               f"{n} archivo{'s' if n != 1 else ''} en la lista")
+        self.lbl_num.configure(text=_('Todavía no has añadido archivos') if n == 0 else
+                               _('{0} archivo{1} en la lista').format(n, 's' if n != 1 else ''))
 
     def _actualizar_salida(self):
-        self.lbl_salida.configure(text=self.carpeta_salida or "carpeta «Anonimizados» junto a cada archivo")
+        self.lbl_salida.configure(text=self.carpeta_salida or _("carpeta «Anonimizados» junto a cada archivo"))
 
     # ================================================================ paso 2
     def _paso2(self):
@@ -419,32 +443,32 @@ class App:
         t.pack(fill="both", expand=True)
         cab = ctk.CTkFrame(t, fg_color="transparent")
         cab.pack(fill="x", padx=16, pady=(14, 4))
-        ctk.CTkLabel(cab, text="3. Revisa lo que se va a ocultar", font=fuente(16, "bold")).pack(anchor="w")
+        ctk.CTkLabel(cab, text=_('3. Revisa lo que se va a ocultar'), font=fuente(16, "bold")).pack(anchor="w")
         self.lbl_resumen = ctk.CTkLabel(cab, text="", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w", justify="left")
         self.lbl_resumen.pack(anchor="w")
 
         filtros = ctk.CTkFrame(t, fg_color="transparent")
         filtros.pack(fill="x", padx=16, pady=6)
-        self.ent_buscar = ctk.CTkEntry(filtros, placeholder_text="Buscar…", width=200, font=fuente(12))
+        self.ent_buscar = ctk.CTkEntry(filtros, placeholder_text=_('Buscar…'), width=200, font=fuente(12))
         self.ent_buscar.pack(side="left")
         self.ent_buscar.bind("<KeyRelease>", lambda e: self._rellenar_tabla())
-        self.filtro_tipo = ctk.CTkOptionMenu(filtros, values=["Todos los tipos"], width=180,
-                                             command=lambda _: self._rellenar_tabla())
+        self.filtro_tipo = ctk.CTkOptionMenu(filtros, values=[TODOS_TIPOS], width=180,
+                                             command=lambda _valor: self._rellenar_tabla())
         self.filtro_tipo.pack(side="left", padx=8)
-        ctk.CTkButton(filtros, text="Marcar todo", width=100, command=lambda: self._marcar_todo(True)).pack(side="left", padx=(8, 4))
-        boton_secundario(filtros, text="Desmarcar todo", width=110, command=lambda: self._marcar_todo(False)).pack(side="left")
-        self.ent_anadir = ctk.CTkEntry(filtros, placeholder_text="¿Falta algo? Escribe el dato…", width=220, font=fuente(12))
+        ctk.CTkButton(filtros, text=_('Marcar todo'), width=100, command=lambda: self._marcar_todo(True)).pack(side="left", padx=(8, 4))
+        boton_secundario(filtros, text=_('Desmarcar todo'), width=110, command=lambda: self._marcar_todo(False)).pack(side="left")
+        self.ent_anadir = ctk.CTkEntry(filtros, placeholder_text=_('¿Falta algo? Escribe el dato…'), width=220, font=fuente(12))
         self.ent_anadir.pack(side="right")
         self.ent_anadir.bind("<Return>", lambda e: self.anadir_dato())
-        ctk.CTkButton(filtros, text="+ Añadir", width=80, command=self.anadir_dato).pack(side="right", padx=6)
+        ctk.CTkButton(filtros, text=_('+ Añadir'), width=80, command=self.anadir_dato).pack(side="right", padx=6)
 
         marco = ctk.CTkFrame(t, fg_color="transparent")
         marco.pack(fill="both", expand=True, padx=16, pady=(4, 8))
         cols = ("ok", "tipo", "dato", "sust", "veces", "archivos")
         self.tabla = ttk.Treeview(marco, columns=cols, show="headings", style="Rev.Treeview", selectmode="extended")
-        for c, txt, ancho, st in (("ok", "Ocultar", 70, False), ("tipo", "Tipo", 185, False), ("dato", "Dato detectado", 300, True),
-                                  ("sust", "Se sustituye por", 150, False), ("veces", "Veces", 60, False),
-                                  ("archivos", "Archivo(s)", 220, True)):
+        for c, txt, ancho, st in (("ok", _("Ocultar"), 70, False), ("tipo", _("Tipo"), 185, False), ("dato", _("Dato detectado"), 300, True),
+                                  ("sust", _("Se sustituye por"), 150, False), ("veces", _("Veces"), 60, False),
+                                  ("archivos", _("Archivo(s)"), 220, True)):
             self.tabla.heading(c, text=txt)
             self.tabla.column(c, width=ancho, stretch=st, anchor="center" if c in ("ok", "veces") else "w")
         sb = ctk.CTkScrollbar(marco, command=self.tabla.yview)
@@ -459,27 +483,26 @@ class App:
         self._estilo_tabla()
         listas = ctk.CTkFrame(t, fg_color="transparent")
         listas.pack(fill="x", padx=16, pady=(0, 6))
-        ctk.CTkLabel(listas, text="Con lo seleccionado:", font=fuente(12, "bold")).pack(side="left")
-        boton_secundario(listas, text="🚫  No ocultar nunca", width=150,
+        ctk.CTkLabel(listas, text=_('Con lo seleccionado:'), font=fuente(12, "bold")).pack(side="left")
+        boton_secundario(listas, text=_('🚫  No ocultar nunca'), width=150,
                          command=lambda: self._recordar_seleccion(False)).pack(side="left", padx=(8, 4))
-        boton_secundario(listas, text="🔒  Ocultar siempre", width=150,
+        boton_secundario(listas, text=_('🔒  Ocultar siempre'), width=150,
                          command=lambda: self._recordar_seleccion(True)).pack(side="left", padx=4)
-        ctk.CTkLabel(listas, text="Se guarda en tus listas y se aplica la próxima vez sin tener que revisarlo.",
+        ctk.CTkLabel(listas, text=_('Se guarda en tus listas y se aplica la próxima vez sin tener que revisarlo.'),
                      font=fuente(11), text_color=TEXTO_SUAVE).pack(side="left", padx=8)
-        self.lbl_contexto = ctk.CTkLabel(t, text="Selecciona una fila para ver dónde aparece el dato.", font=fuente(12),
+        self.lbl_contexto = ctk.CTkLabel(t, text=_('Selecciona una fila para ver dónde aparece el dato.'), font=fuente(12),
                                          fg_color=("#f8fafc", "#273244"), corner_radius=8, anchor="w", justify="left",
                                          wraplength=980, text_color=TEXTO)
         self.lbl_contexto.pack(fill="x", padx=16, pady=(0, 6), ipady=8, ipadx=8)
-        ctk.CTkLabel(t, text="Haz clic en una fila para marcarla o desmarcarla (o usa la barra espaciadora). "
-                     "Lo desmarcado se deja tal cual en el documento. Ctrl/Mayús + clic o clic derecho: varias filas y más opciones.",
+        ctk.CTkLabel(t, text=_('Haz clic en una fila para marcarla o desmarcarla (o usa la barra espaciadora). Lo desmarcado se deja tal cual en el documento. Ctrl/Mayús + clic o clic derecho: varias filas y más opciones.'),
                      font=fuente(11), text_color=TEXTO_SUAVE).pack(anchor="w", padx=16, pady=(0, 12))
 
         pie = ctk.CTkFrame(self.p2, fg_color="transparent")
         pie.pack(fill="x", pady=(12, 0))
-        boton_secundario(pie, text="←  Volver", height=46, width=120, font=fuente(14), command=self.volver).pack(side="left")
-        boton_secundario(pie, text="👁  Vista previa antes / después", height=46, width=250, font=fuente(14),
+        boton_secundario(pie, text=_('←  Volver'), height=46, width=120, font=fuente(14), command=self.volver).pack(side="left")
+        boton_secundario(pie, text=_('👁  Vista previa antes / después'), height=46, width=250, font=fuente(14),
                          command=self.vista_previa_revision).pack(side="left", padx=10)
-        self.btn_guardar = ctk.CTkButton(pie, text="Guardar documentos anonimizados  ✓", height=46, font=fuente(15, "bold"),
+        self.btn_guardar = ctk.CTkButton(pie, text=_('Guardar documentos anonimizados  ✓'), height=46, font=fuente(15, "bold"),
                                          fg_color=VERDE, hover_color=("#15803d", "#16a34a"), command=self.guardar)
         self.btn_guardar.pack(side="right")
 
@@ -505,7 +528,7 @@ class App:
         t = Tarjeta(self.p3)
         t.pack(fill="both", expand=True)
         ctk.CTkLabel(t, text="✓", font=fuente(56, "bold"), text_color=VERDE).pack(pady=(22, 0))
-        ctk.CTkLabel(t, text="Documentos anonimizados", font=fuente(20, "bold")).pack()
+        ctk.CTkLabel(t, text=_('Documentos anonimizados'), font=fuente(20, "bold")).pack()
         self.lbl_fin = ctk.CTkLabel(t, text="", font=fuente(13), text_color=TEXTO_SUAVE, justify="center")
         self.lbl_fin.pack(pady=(4, 10))
         self.lista_fin = ctk.CTkScrollableFrame(t, fg_color="transparent", height=170)
@@ -519,15 +542,15 @@ class App:
         # botones y avisos abajo, empaquetados antes que la lista: si falta sitio, se encoge la lista
         bots.pack(side="bottom", pady=(10, 22), before=self.lista_fin._parent_frame)
         self.lbl_avisos.pack(side="bottom", padx=60, pady=(8, 0), before=self.lista_fin._parent_frame)
-        ctk.CTkButton(bots, text="📋  Copiar texto para la IA", height=42, width=230, font=fuente(14, "bold"), fg_color=VERDE,
+        ctk.CTkButton(bots, text=_('📋  Copiar texto para la IA'), height=42, width=230, font=fuente(14, "bold"), fg_color=VERDE,
                       hover_color=("#15803d", "#16a34a"), command=self.copiar_para_ia).pack(side="left", padx=6)
-        boton_secundario(bots, text="👁  Comparar", height=42, width=130, font=fuente(14),
+        boton_secundario(bots, text=_('👁  Comparar'), height=42, width=130, font=fuente(14),
                          command=lambda: self.ventana_previa(self.pares_finales)).pack(side="left", padx=6)
-        boton_secundario(bots, text="Ver informe", height=42, width=130, font=fuente(14),
+        boton_secundario(bots, text=_('Ver informe'), height=42, width=130, font=fuente(14),
                          command=lambda: getattr(self, "informe", None) and abrir(self.informe)).pack(side="left", padx=6)
-        ctk.CTkButton(bots, text="Abrir carpeta", height=42, width=150, font=fuente(14, "bold"), fg_color=PRIMARIO,
+        ctk.CTkButton(bots, text=_('Abrir carpeta'), height=42, width=150, font=fuente(14, "bold"), fg_color=PRIMARIO,
                       hover_color=PRIMARIO_HOVER, command=lambda: self.salidas and abrir(self.salidas[0].parent)).pack(side="left", padx=6)
-        boton_secundario(bots, text="Anonimizar otros archivos", height=42, width=210, font=fuente(14),
+        boton_secundario(bots, text=_('Anonimizar otros archivos'), height=42, width=210, font=fuente(14),
                          command=self.nuevo).pack(side="left", padx=6)
 
     # ================================================================ vista previa antes / después
@@ -544,7 +567,7 @@ class App:
         if not pares:
             return
         v = ctk.CTkToplevel(self.root)
-        v.title("Vista previa: antes y después")
+        v.title(_('Vista previa: antes y después'))
         # Ventana grande y maximizable (sin transient, que en Windows quita el botón de maximizar).
         sw, sh = v.winfo_screenwidth(), v.winfo_screenheight()
         v.geometry(f"{int(sw * 0.94)}x{int(sh * 0.88)}+{int(sw * 0.03)}+{int(sh * 0.03)}")
@@ -556,20 +579,20 @@ class App:
         self.previa = {"ventana": v, "pares": list(pares), "pagina": 0, "imgs": [], "zoom": 1.0, "modo": None}
         barra = ctk.CTkFrame(v, fg_color="transparent")
         barra.pack(fill="x", padx=14, pady=(12, 6))
-        ctk.CTkLabel(barra, text="Archivo:", font=fuente(13, "bold")).pack(side="left")
-        nombres = [o.name for o, _ in pares]
+        ctk.CTkLabel(barra, text=_('Archivo:'), font=fuente(13, "bold")).pack(side="left")
+        nombres = [o.name for o, _s in pares]
         self.previa["menu"] = ctk.CTkOptionMenu(barra, values=nombres, width=360, height=34, dynamic_resizing=False,
                                                 font=fuente(13), command=lambda n: self._cargar_previa(nombres.index(n)))
         self.previa["menu"].pack(side="left", padx=8)
         # Zoom
-        ctk.CTkLabel(barra, text="Zoom:", font=fuente(13, "bold")).pack(side="left", padx=(18, 4))
+        ctk.CTkLabel(barra, text=_('Zoom:'), font=fuente(13, "bold")).pack(side="left", padx=(18, 4))
         ctk.CTkButton(barra, text="−", width=38, height=34, font=fuente(16, "bold"),
                       command=lambda: self._zoom_previa(-1)).pack(side="left")
         self.previa["lbl_zoom"] = ctk.CTkLabel(barra, text="100 %", width=64, font=fuente(13))
         self.previa["lbl_zoom"].pack(side="left", padx=4)
         ctk.CTkButton(barra, text="+", width=38, height=34, font=fuente(16, "bold"),
                       command=lambda: self._zoom_previa(1)).pack(side="left")
-        boton_secundario(barra, text="Ajustar al ancho", width=130, height=34, font=fuente(13),
+        boton_secundario(barra, text=_('Ajustar al ancho'), width=130, height=34, font=fuente(13),
                          command=lambda: self._zoom_previa(0)).pack(side="left", padx=8)
         # Páginas
         ctk.CTkButton(barra, text="▶", width=38, height=34, command=lambda: self._pagina_previa(1)).pack(side="right")
@@ -580,9 +603,9 @@ class App:
         cuerpo.pack(fill="both", expand=True, padx=14, pady=(0, 6))
         cuerpo.grid_columnconfigure((0, 1), weight=1, uniform="p")
         cuerpo.grid_rowconfigure(1, weight=1)
-        ctk.CTkLabel(cuerpo, text="ANTES  ·  original", font=fuente(14, "bold"), text_color=("#b91c1c", "#f87171")
+        ctk.CTkLabel(cuerpo, text=_('ANTES  ·  original'), font=fuente(14, "bold"), text_color=("#b91c1c", "#f87171")
                      ).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        ctk.CTkLabel(cuerpo, text="DESPUÉS  ·  anonimizado", font=fuente(14, "bold"), text_color=VERDE
+        ctk.CTkLabel(cuerpo, text=_('DESPUÉS  ·  anonimizado'), font=fuente(14, "bold"), text_color=VERDE
                      ).grid(row=0, column=1, sticky="w", padx=(10, 0), pady=(0, 4))
         self.previa["izq"] = ctk.CTkFrame(cuerpo, fg_color=TARJETA, corner_radius=10, border_width=1, border_color=BORDE)
         self.previa["der"] = ctk.CTkFrame(cuerpo, fg_color=TARJETA, corner_radius=10, border_width=1, border_color=BORDE)
@@ -647,7 +670,7 @@ class App:
         for lado in ("izq", "der"):
             for w in pv[lado].winfo_children():
                 w.destroy()
-        ctk.CTkLabel(pv["der"], text="Generando vista previa…", font=fuente(14), text_color=TEXTO_SUAVE).pack(expand=True)
+        ctk.CTkLabel(pv["der"], text=_('Generando vista previa…'), font=fuente(14), text_color=TEXTO_SUAVE).pack(expand=True)
         if anon is not None and Path(anon).exists():
             self._mostrar_previa(indice, original, anon)
             return
@@ -657,7 +680,7 @@ class App:
                 an = copy.copy(self.an)
                 an.estadisticas, an.ocurrencias, an.archivos_de, an.avisos_info = {}, {}, {}, []
                 destino = (self.temporal or Path(tempfile.mkdtemp(prefix="anonimizador_"))) / "previa" / str(indice)
-                salida, _ = anonimizar_archivo(original, destino, an)
+                salida, _avisos = anonimizar_archivo(original, destino, an)
                 self.cola.put(("previa", (indice, original, salida)))
             except Exception as e:
                 registrar_error()
@@ -671,7 +694,7 @@ class App:
         if isinstance(anon, Exception):
             for w in pv["der"].winfo_children():
                 w.destroy()
-            ctk.CTkLabel(pv["der"], text=f"No se pudo generar la vista previa:\n{anon}", font=fuente(13)).pack(expand=True)
+            ctk.CTkLabel(pv["der"], text=_('No se pudo generar la vista previa:\n{0}').format(anon), font=fuente(13)).pack(expand=True)
             return
         pv["pares"][indice] = (original, anon)
         pv["actual"] = (Path(original), Path(anon))
@@ -679,15 +702,13 @@ class App:
             import fitz
             with fitz.open(original) as d:
                 pv["n_paginas"] = len(d)
-            pv["nota"].configure(text="Las zonas grises son los datos eliminados. Rueda del ratón: desplazar las dos páginas a la vez. "
-                                      "Ctrl + rueda o Ctrl +/−: zoom. ◀ ▶ o las flechas: cambiar de página.")
+            pv["nota"].configure(text=_('Las zonas grises son los datos eliminados. Rueda del ratón: desplazar las dos páginas a la vez. Ctrl + rueda o Ctrl +/−: zoom. ◀ ▶ o las flechas: cambiar de página.'))
             self._preparar_lienzos()
             self._dibujar_pdf()
         else:
             pv["n_paginas"] = 1
             pv["lbl_pag"].configure(text="")
-            pv["nota"].configure(text="Vista como texto: en rojo los datos originales y en verde su sustitución. "
-                                      "Ctrl +/− para cambiar el tamaño de la letra. Las imágenes tapadas se ven al abrir el archivo.")
+            pv["nota"].configure(text=_('Vista como texto: en rojo los datos originales y en verde su sustitución. Ctrl +/− para cambiar el tamaño de la letra. Las imágenes tapadas se ven al abrir el archivo.'))
             self._dibujar_texto()
 
     def _preparar_lienzos(self):
@@ -757,7 +778,7 @@ class App:
         import fitz
         from PIL import Image, ImageTk
         pv = self.previa
-        pv["lbl_pag"].configure(text=f"Página {pv['pagina'] + 1} de {pv['n_paginas']}")
+        pv["lbl_pag"].configure(text=_('Página {0} de {1}').format(pv['pagina'] + 1, pv['n_paginas']))
         pv["ventana"].update_idletasks()
         lienzos = pv["lienzos"]
         pos = lienzos[0].yview()[0] if conservar_posicion else 0.0
@@ -782,7 +803,7 @@ class App:
                 c.create_image(x, 8, image=foto, anchor="nw")
                 c.configure(scrollregion=(0, 0, max(ancho, pix.width + 16), pix.height + 16))
             except Exception as e:
-                c.create_text(ancho // 2, 40, text=f"No se puede mostrar: {e}", width=ancho - 20)
+                c.create_text(ancho // 2, 40, text=_('No se puede mostrar: {0}').format(e), width=ancho - 20)
         pv["imgs"] = imgs
         for c in lienzos:
             c.yview_moveto(pos)
@@ -796,7 +817,7 @@ class App:
         try:
             t_orig, t_anon = extraer_texto(original), extraer_texto(anon)
         except Exception as e:
-            t_orig, t_anon = f"No se puede mostrar: {e}", ""
+            t_orig, t_anon = _("No se puede mostrar: {0}").format(e), ""
         cajas = {}
         for lado, texto in (("izq", t_orig), ("der", t_anon)):
             for w in pv[lado].winfo_children():
@@ -832,26 +853,25 @@ class App:
     def _pestana_texto(self):
         t = Tarjeta(self.tab_texto)
         t.pack(fill="both", expand=True)
-        ctk.CTkLabel(t, text="Anonimiza un texto y pégalo directamente en el chat de la IA", font=fuente(16, "bold")
+        ctk.CTkLabel(t, text=_('Anonimiza un texto y pégalo directamente en el chat de la IA'), font=fuente(16, "bold")
                      ).pack(anchor="w", padx=16, pady=(14, 0))
-        ctk.CTkLabel(t, text="Ideal para correos, mensajes o fragmentos. Usa los mismos ajustes que la pestaña Documentos. "
-                     "Atajo: Ctrl+Intro.", font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w", padx=16, pady=(0, 10))
+        ctk.CTkLabel(t, text=_('Ideal para correos, mensajes o fragmentos. Usa los mismos ajustes que la pestaña Documentos. Atajo: Ctrl+Intro.'), font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w", padx=16, pady=(0, 10))
         cuerpo = ctk.CTkFrame(t, fg_color="transparent")
         cuerpo.pack(fill="both", expand=True, padx=16, pady=(0, 14))
         cuerpo.grid_columnconfigure((0, 2), weight=1)
         cuerpo.grid_rowconfigure(1, weight=1)
-        ctk.CTkLabel(cuerpo, text="Texto original", font=fuente(12, "bold")).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(cuerpo, text="Texto anonimizado (listo para la IA)", font=fuente(12, "bold")).grid(row=0, column=2, sticky="w")
+        ctk.CTkLabel(cuerpo, text=_('Texto original'), font=fuente(12, "bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(cuerpo, text=_('Texto anonimizado (listo para la IA)'), font=fuente(12, "bold")).grid(row=0, column=2, sticky="w")
         self.txt_rapido_in = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word")
         self.txt_rapido_in.grid(row=1, column=0, sticky="nsew")
         medio = ctk.CTkFrame(cuerpo, fg_color="transparent")
         medio.grid(row=1, column=1, padx=10)
-        ctk.CTkButton(medio, text="Anonimizar  →", height=42, width=150, font=fuente(14, "bold"),
+        ctk.CTkButton(medio, text=_('Anonimizar  →'), height=42, width=150, font=fuente(14, "bold"),
                       command=self.anonimizar_texto_rapido).pack(pady=4)
-        boton_secundario(medio, text="Pegar", width=150, command=lambda: self._pegar_en(self.txt_rapido_in)).pack(pady=4)
-        ctk.CTkButton(medio, text="📋  Copiar resultado", width=150, fg_color=VERDE, hover_color=("#15803d", "#16a34a"),
+        boton_secundario(medio, text=_('Pegar'), width=150, command=lambda: self._pegar_en(self.txt_rapido_in)).pack(pady=4)
+        ctk.CTkButton(medio, text=_('📋  Copiar resultado'), width=150, fg_color=VERDE, hover_color=("#15803d", "#16a34a"),
                       command=lambda: self._copiar_de(self.txt_rapido_out)).pack(pady=4)
-        boton_secundario(medio, text="Borrar", width=150, command=lambda: (self.txt_rapido_in.delete("1.0", "end"),
+        boton_secundario(medio, text=_('Borrar'), width=150, command=lambda: (self.txt_rapido_in.delete("1.0", "end"),
                                                                            self.txt_rapido_out.delete("1.0", "end"))).pack(pady=4)
         self.txt_rapido_out = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word",
                                              fg_color=("#eff6ff", "#172554"))
@@ -870,12 +890,12 @@ class App:
         resultado, hs = an.anonimizar_texto(texto)
         self.txt_rapido_out.delete("1.0", "end")
         self.txt_rapido_out.insert("1.0", resultado)
-        msg = f"{len(hs)} datos ocultados."
+        msg = _("{0} datos ocultados.").format(len(hs))
         if an.reversible() and an.correspondencias_usadas():
-            clave = guardar_clave(an.correspondencias_clave(), ["Texto rápido: " + " ".join(texto.split())[:40] + "…"])
+            clave = guardar_clave(an.correspondencias_clave(), [_("Texto rápido: ") + " ".join(texto.split())[:40] + "…"])
             if clave:
                 self._registrar_clave(clave)
-                msg += " Cuando la IA responda, usa la pestaña «Restaurar» para recuperar los datos reales."
+                msg += _(" Cuando la IA responda, usa la pestaña «Restaurar» para recuperar los datos reales.")
         self.lbl_rapido.configure(text=msg)
 
     def _pegar_en(self, caja):
@@ -887,12 +907,12 @@ class App:
     def _copiar_de(self, caja):
         self.root.clipboard_clear()
         self.root.clipboard_append(caja.get("1.0", "end-1c"))
-        self.estado("Copiado al portapapeles. Pégalo en la IA con Ctrl+V.")
+        self.estado(_('Copiado al portapapeles. Pégalo en la IA con Ctrl+V.'))
 
     # ================================================================ bienvenida
     def bienvenida(self):
         v = ctk.CTkToplevel(self.root)
-        v.title("Cómo funciona")
+        v.title(_('Cómo funciona'))
         self.root.update_idletasks()
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - 560) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - 470) // 3)
@@ -900,16 +920,16 @@ class App:
         v.resizable(False, False)
         v.transient(self.root)
         v.after(50, v.grab_set)
-        ctk.CTkLabel(v, text="Bienvenido al Anonimizador", font=fuente(20, "bold")).pack(pady=(22, 2))
-        ctk.CTkLabel(v, text="Todo se hace en tu PC. Ningún documento sale de tu equipo.", font=fuente(12),
+        ctk.CTkLabel(v, text=_('Bienvenido al Anonimizador'), font=fuente(20, "bold")).pack(pady=(22, 2))
+        ctk.CTkLabel(v, text=_('Todo se hace en tu PC. Ningún documento sale de tu equipo.'), font=fuente(12),
                      text_color=TEXTO_SUAVE).pack(pady=(0, 14))
         pasos = [
-            ("1", "Arrastra tus documentos", "PDF, Word, Excel, CSV o TXT. También carpetas enteras, o usa clic derecho "
-                                              "> Enviar a > Anonimizador en el Explorador."),
-            ("2", "Revisa lo detectado", "Verás cada nombre, DNI, teléfono… y dónde aparece. Desmarca lo que no "
-                                         "quieras ocultar o añade lo que falte."),
-            ("3", "Guarda y súbelo a la IA", "Sube los archivos «_anonimizado» o pulsa «Copiar texto para la IA» y pégalo en el chat."),
-            ("4", "Recupera los datos reales", "Pega la respuesta de la IA en «Restaurar» y verás otra vez los nombres reales."),
+            ("1", _("Arrastra tus documentos"), _("PDF, Word, Excel, CSV o TXT. También carpetas enteras, o usa clic derecho "
+                                                 "> Enviar a > Anonimizador en el Explorador.")),
+            ("2", _("Revisa lo detectado"), _("Verás cada nombre, DNI, teléfono… y dónde aparece. Desmarca lo que no "
+                                            "quieras ocultar o añade lo que falte.")),
+            ("3", _("Guarda y súbelo a la IA"), _("Sube los archivos «_anonimizado» o pulsa «Copiar texto para la IA» y pégalo en el chat.")),
+            ("4", _("Recupera los datos reales"), _("Pega la respuesta de la IA en «Restaurar» y verás otra vez los nombres reales.")),
         ]
         for num, tit, desc in pasos:
             f = ctk.CTkFrame(v, fg_color="transparent")
@@ -922,12 +942,11 @@ class App:
             ctk.CTkLabel(tx, text=desc, font=fuente(12), text_color=TEXTO_SUAVE, anchor="w", justify="left",
                          wraplength=430).pack(fill="x")
 
-        ctk.CTkLabel(v, text="Es una ayuda, no una garantía: revisa siempre el resultado antes de compartirlo. "
-                             "Software libre (AGPL-3.0), sin garantía. Más en «Acerca de».",
+        ctk.CTkLabel(v, text=_('Es una ayuda, no una garantía: revisa siempre el resultado antes de compartirlo. Software libre (AGPL-3.0), sin garantía. Más en «Acerca de».'),
                      font=fuente(11), text_color=TEXTO_SUAVE, wraplength=500, justify="center").pack(pady=(8, 0))
         var_act = tk.BooleanVar(value=self.cfg.get("buscar_actualizaciones", True) is not False)
         if not actualizaciones.desactivada_por_entorno():
-            ctk.CTkCheckBox(v, text="Avisarme al arrancar si hay una versión nueva (solo consulta GitHub; no envía datos)",
+            ctk.CTkCheckBox(v, text=_('Avisarme al arrancar si hay una versión nueva (solo consulta GitHub; no envía datos)'),
                             variable=var_act, font=fuente(11)).pack(pady=(10, 0))
 
         def cerrar():
@@ -939,42 +958,40 @@ class App:
             v.destroy()
             if primera and self.cfg.get("buscar_actualizaciones"):
                 self._buscar_actualizaciones()
-        ctk.CTkButton(v, text="Empezar", height=40, width=160, font=fuente(14, "bold"), command=cerrar).pack(pady=16)
+        ctk.CTkButton(v, text=_('Empezar'), height=40, width=160, font=fuente(14, "bold"), command=cerrar).pack(pady=16)
         v.protocol("WM_DELETE_WINDOW", cerrar)
 
     # ================================================================ restaurar
     def _pestana_restaurar(self):
         t = Tarjeta(self.tab_rest)
         t.pack(fill="both", expand=True)
-        ctk.CTkLabel(t, text="Devuelve los datos reales a la respuesta de la IA", font=fuente(16, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
-        ctk.CTkLabel(t, text="Pega la respuesta que contiene etiquetas como [PERSONA_1] o [DNI_2] (o los seudónimos "
-                             "inventados) y pulsa Restaurar, "
-                     "o restaura directamente un archivo (Word, Excel, PDF, TXT) que te haya devuelto la IA.",
+        ctk.CTkLabel(t, text=_('Devuelve los datos reales a la respuesta de la IA'), font=fuente(16, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(t, text=_('Pega la respuesta que contiene etiquetas como [PERSONA_1] o [DNI_2] (o los seudónimos inventados) y pulsa Restaurar, o restaura directamente un archivo (Word, Excel, PDF, TXT) que te haya devuelto la IA.'),
                      font=fuente(12), text_color=TEXTO_SUAVE, wraplength=980, justify="left").pack(anchor="w", padx=16)
         fila = ctk.CTkFrame(t, fg_color="transparent")
         fila.pack(fill="x", padx=16, pady=10)
-        ctk.CTkLabel(fila, text="Usar la clave de:", font=fuente(12)).pack(side="left")
+        ctk.CTkLabel(fila, text=_('Usar la clave de:'), font=fuente(12)).pack(side="left")
         self.var_clave_rest = tk.StringVar(value=self.cfg.get("ultima_clave", ""))
-        self.menu_claves = ctk.CTkOptionMenu(fila, values=["(no hay claves todavía)"], width=520, font=fuente(12),
+        self.menu_claves = ctk.CTkOptionMenu(fila, values=[_("(no hay claves todavía)")], width=520, font=fuente(12),
                                              dynamic_resizing=False, command=self._elegir_clave_menu)
         self.menu_claves.pack(side="left", padx=8)
-        boton_secundario(fila, text="Otra clave…", width=100, command=self.elegir_clave).pack(side="left")
-        ctk.CTkButton(fila, text="📄  Restaurar un archivo…", width=190, command=self.restaurar_archivos).pack(side="right")
+        boton_secundario(fila, text=_('Otra clave…'), width=100, command=self.elegir_clave).pack(side="left")
+        ctk.CTkButton(fila, text=_('📄  Restaurar un archivo…'), width=190, command=self.restaurar_archivos).pack(side="right")
         self._refrescar_claves()
 
         cuerpo = ctk.CTkFrame(t, fg_color="transparent")
         cuerpo.pack(fill="both", expand=True, padx=16, pady=(0, 14))
         cuerpo.grid_columnconfigure((0, 2), weight=1)
         cuerpo.grid_rowconfigure(1, weight=1)
-        ctk.CTkLabel(cuerpo, text="Respuesta de la IA", font=fuente(12, "bold")).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(cuerpo, text="Con los datos reales", font=fuente(12, "bold")).grid(row=0, column=2, sticky="w")
+        ctk.CTkLabel(cuerpo, text=_('Respuesta de la IA'), font=fuente(12, "bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(cuerpo, text=_('Con los datos reales'), font=fuente(12, "bold")).grid(row=0, column=2, sticky="w")
         self.txt_in = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word")
         self.txt_in.grid(row=1, column=0, sticky="nsew")
         medio = ctk.CTkFrame(cuerpo, fg_color="transparent")
         medio.grid(row=1, column=1, padx=10)
-        ctk.CTkButton(medio, text="Restaurar  →", height=42, width=130, font=fuente(14, "bold"), command=self.restaurar).pack(pady=4)
-        boton_secundario(medio, text="Pegar", width=130, command=self.pegar).pack(pady=4)
-        boton_secundario(medio, text="Copiar resultado", width=130, command=self.copiar).pack(pady=4)
+        ctk.CTkButton(medio, text=_('Restaurar  →'), height=42, width=130, font=fuente(14, "bold"), command=self.restaurar).pack(pady=4)
+        boton_secundario(medio, text=_('Pegar'), width=130, command=self.pegar).pack(pady=4)
+        boton_secundario(medio, text=_('Copiar resultado'), width=130, command=self.copiar).pack(pady=4)
         self.txt_out = ctk.CTkTextbox(cuerpo, font=fuente(12), border_width=1, border_color=BORDE, wrap="word",
                                       fg_color=("#f0fdf4", "#052e16"))
         self.txt_out.grid(row=1, column=2, sticky="nsew")
@@ -985,8 +1002,8 @@ class App:
 
     def elegir_archivos(self):
         rutas = filedialog.askopenfilenames(
-            title="Elige los documentos",
-            filetypes=[("Documentos", " ".join("*" + e for e in FORMATOS)), ("Todos los archivos", "*.*")])
+            title=_("Elige los documentos"),
+            filetypes=[(_("Documentos"), " ".join("*" + e for e in FORMATOS)), (_("Todos los archivos"), "*.*")])
         self.agregar(rutas)
 
     def agregar(self, rutas):
@@ -1005,7 +1022,7 @@ class App:
             self._fila_archivo(p)
         self._actualizar_num()
         if ignorados:
-            self.estado(f"Se han ignorado {ignorados} archivo(s) con formato no admitido.")
+            self.estado(_('Se han ignorado {0} archivo(s) con formato no admitido.').format(ignorados))
 
     def quitar(self, ruta, fila):
         if ruta in self.archivos:
@@ -1020,7 +1037,7 @@ class App:
         self._actualizar_num()
 
     def elegir_salida(self):
-        r = filedialog.askdirectory(title="Carpeta donde guardar los documentos anonimizados")
+        r = filedialog.askdirectory(title=_("Carpeta donde guardar los documentos anonimizados"))
         self.carpeta_salida = r or ""
         self._actualizar_salida()
 
@@ -1063,7 +1080,7 @@ class App:
             "usar_ia": self.var_ia.get(),
             "modo": MODOS.get(self.modo.get(), "etiqueta"),
             "carpeta_salida": self.carpeta_salida,
-            "perfil": self.perfil.get(),
+            "perfil": next((k for k, v in PERFIL_ETQ.items() if v == self.perfil.get()), "Personalizado"),
             "imagenes": self._modo_img(),
             "ocr": self.var_ocr.get(),
             "informe": self.var_informe.get(),
@@ -1073,9 +1090,10 @@ class App:
         guardar_config(self.cfg)
 
     def _modo_img(self):
-        return {"Solo con datos": "auto", "Todas": "todas", "No tocar": "no"}[self.img_modo.get()]
+        return next((k for k, v in IMAGENES.items() if v == self.img_modo.get()), "auto")
 
     def aplicar_perfil(self, nombre):
+        nombre = next((k for k, v in PERFIL_ETQ.items() if v == nombre), nombre)
         if nombre in PERFILES:
             for k, v in self.vars.items():
                 v.set(k in PERFILES[nombre])
@@ -1100,7 +1118,7 @@ class App:
         self._guardar_preferencias()
         activas = {k for k, v in self.vars.items() if v.get()}
         if not activas:
-            messagebox.showwarning(APP, "Marca al menos un tipo de dato para ocultar.")
+            messagebox.showwarning(APP, _('Marca al menos un tipo de dato para ocultar.'))
             return
         anteriores = set(self.an.excluidas_claves) if (conservar_marcas and self.an) else set()
         cache = self.an.cache_imagenes if (conservar_marcas and self.an) else {}
@@ -1118,8 +1136,8 @@ class App:
         an.avisos_info = []
         salidas, avisos, originales = [], [], []
         for n, ruta in enumerate(archivos):
-            verbo = "Analizando" if fase == "analisis" else "Guardando"
-            self.cola.put(("estado", (f"{verbo} {ruta.name}  ({n + 1} de {len(archivos)})", n / len(archivos))))
+            plantilla = _("Analizando {0}  ({1} de {2})") if fase == "analisis" else _("Guardando {0}  ({1} de {2})")
+            self.cola.put(("estado", (plantilla.format(ruta.name, n + 1, len(archivos)), n / len(archivos))))
             try:
                 if fase == "analisis":
                     destino = self.temporal / str(n)
@@ -1132,17 +1150,17 @@ class App:
                 originales.append(ruta)
                 avisos += [f"{ruta.name}: {a}" for a in av]
             except PermissionError:
-                avisos.append(f"{ruta.name}: no se puede escribir. ¿Está abierto en otro programa?")
+                avisos.append(ruta.name + _(": no se puede escribir. ¿Está abierto en otro programa?"))
             except Exception as e:
                 registrar_error()
-                avisos.append(f"{ruta.name}: error al procesarlo ({e}).")
+                avisos.append(ruta.name + _(": error al procesarlo ({0}).").format(e))
         clave = None
         usadas = an.correspondencias_usadas()
         if fase == "guardar" and salidas and an.reversible() and usadas:
             clave = guardar_clave(an.correspondencias_clave(), [a.name for a in archivos])
         self.sospechas = []
         if fase == "guardar" and salidas and self.cfg.get("comprobar", True):
-            self.cola.put(("estado", ("Comprobación final: buscando datos que sigan a la vista…", 0.97)))
+            self.cola.put(("estado", (_("Comprobación final: buscando datos que sigan a la vista…"), 0.97)))
             try:
                 self.sospechas = comprobar(salidas, an)
                 an.avisos_info.append(resumen_comprobacion(self.sospechas))
@@ -1162,7 +1180,7 @@ class App:
                                                {"perfil": self.cfg.get("perfil", "General")})
             except Exception as e:
                 registrar_error()
-                avisos.append(f"No se pudo crear el informe ({e}).")
+                avisos.append(_("No se pudo crear el informe ({0}).").format(e))
         if fase == "analisis" and extra:
             an.excluidas_claves |= extra
         if fase == "guardar":
@@ -1179,10 +1197,10 @@ class App:
                     self.ia = dato
                     if dato.disponible:
                         self.sw_ia.configure(state="normal")
-                        self.lbl_ia.configure(text="●  IA local de nombres activa")
+                        self.lbl_ia.configure(text=_('●  IA local de nombres activa'))
                     else:
                         self.var_ia.set(False)
-                        self.lbl_ia.configure(text="IA local de nombres no instalada")
+                        self.lbl_ia.configure(text=_('IA local de nombres no instalada'))
                 elif tipo == "analisis":
                     self._fin_analisis(*dato)
                 elif tipo == "previa":
@@ -1196,18 +1214,18 @@ class App:
         self.root.after(120, self._revisar_cola)
 
     # ================================================================ revisión
-    def _fin_analisis(self, salidas, avisos, _):
+    def _fin_analisis(self, salidas, avisos, _clave):
         self._ocupado(False)
-        self.estado("Análisis terminado")
+        self.estado(_('Análisis terminado'))
         self.avisos_analisis = avisos
         if not salidas:
-            messagebox.showerror(APP, "No se ha podido procesar ningún archivo:\n\n" + "\n".join(avisos))
+            messagebox.showerror(APP, _('No se ha podido procesar ningún archivo:\n\n') + "\n".join(avisos))
             return
         excluidas = {self.an.tabla[c] for c in self.an.excluidas_claves if c in self.an.tabla}
         self.marcados = {e: e not in excluidas for e in self.an.ocurrencias}
-        tipos = sorted({CATEGORIAS[self.an.tipo_de[e]][1] for e in self.an.ocurrencias})
-        self.filtro_tipo.configure(values=["Todos los tipos"] + tipos)
-        self.filtro_tipo.set("Todos los tipos")
+        tipos = sorted({nombre_categoria(self.an.tipo_de[e]) for e in self.an.ocurrencias})
+        self.filtro_tipo.configure(values=[TODOS_TIPOS] + tipos)
+        self.filtro_tipo.set(TODOS_TIPOS)
         self._estilo_tabla()
         self._rellenar_tabla()
         self.mostrar(2)
@@ -1220,9 +1238,9 @@ class App:
                                                            int(e.rsplit("_", 1)[1].rstrip("]"))))
         i = 0
         for etq in orden:
-            tipo = CATEGORIAS[self.an.tipo_de[etq]][1]
+            tipo = nombre_categoria(self.an.tipo_de[etq])
             orig = self.an.descripcion.get(etq) or self.an.originales[etq]
-            if filtro != "Todos los tipos" and tipo != filtro:
+            if filtro != TODOS_TIPOS and tipo != filtro:
                 continue
             if buscar and buscar not in orig.lower() and buscar not in etq.lower():
                 continue
@@ -1234,12 +1252,11 @@ class App:
             i += 1
         total = len(self.an.ocurrencias)
         if not total:
-            self.lbl_resumen.configure(text="No se ha detectado ningún dato personal. Puedes añadir datos a mano o guardar igualmente.")
+            self.lbl_resumen.configure(text=_('No se ha detectado ningún dato personal. Puedes añadir datos a mano o guardar igualmente.'))
             return
         marcados = sum(1 for e in self.an.ocurrencias if self.marcados.get(e, True))
         n_arch = len(self.archivos)
-        self.lbl_resumen.configure(text=f"Se han encontrado {total} datos distintos en {n_arch} archivo{'s' if n_arch != 1 else ''}. "
-                                        f"Se ocultarán {marcados}. Desmarca lo que no sea un dato personal.")
+        self.lbl_resumen.configure(text=_('Se han encontrado {0} datos distintos en {1} archivo{2}. Se ocultarán {3}. Desmarca lo que no sea un dato personal.').format(total, n_arch, 's' if n_arch != 1 else '', marcados))
 
     def _alternar(self, etq):
         self.marcados[etq] = not self.marcados.get(etq, True)
@@ -1258,7 +1275,7 @@ class App:
             self._alternar(fila)
             return "break"
 
-    def _espacio_tabla(self, _):
+    def _espacio_tabla(self, _evento):
         sel = self.tabla.selection()
         if sel:
             self._alternar(sel[0])
@@ -1271,12 +1288,12 @@ class App:
             self.tabla.selection_set(fila)
         menu = tk.Menu(self.root, tearoff=0)
         n = len(self.tabla.selection())
-        extra = f" ({n} filas)" if n > 1 else ""
-        menu.add_command(label=f"No ocultar nunca{extra}: recordar", command=lambda: self._recordar_seleccion(False))
-        menu.add_command(label=f"Ocultar siempre{extra}: recordar", command=lambda: self._recordar_seleccion(True))
+        extra = _(" ({0} filas)").format(n) if n > 1 else ""
+        menu.add_command(label=_("No ocultar nunca{0}: recordar").format(extra), command=lambda: self._recordar_seleccion(False))
+        menu.add_command(label=_("Ocultar siempre{0}: recordar").format(extra), command=lambda: self._recordar_seleccion(True))
         menu.add_separator()
-        menu.add_command(label="Marcar", command=lambda: self._marcar_seleccion(True))
-        menu.add_command(label="Desmarcar", command=lambda: self._marcar_seleccion(False))
+        menu.add_command(label=_("Marcar"), command=lambda: self._marcar_seleccion(True))
+        menu.add_command(label=_("Desmarcar"), command=lambda: self._marcar_seleccion(False))
         try:
             menu.tk_popup(evento.x_root, evento.y_root)
         finally:
@@ -1293,7 +1310,7 @@ class App:
     def _recordar_seleccion(self, ocultar):
         sel = list(self.tabla.selection())
         if not sel:
-            self.estado("Selecciona antes una o varias filas de la tabla.")
+            self.estado(_('Selecciona antes una o varias filas de la tabla.'))
             return
         valores = [self.an.originales[e] for e in sel if self.an.tipo_de.get(e) != "IMAGEN"]
         if ocultar:
@@ -1302,12 +1319,12 @@ class App:
             if "PERSONALIZADO" in self.vars:
                 self.vars["PERSONALIZADO"].set(True)
             self._guardar_preferencias()
-            self.estado(f"{n} dato(s) añadidos a «Ocultar siempre».")
+            self.estado(_('{0} dato(s) añadidos a «Ocultar siempre».').format(n))
         else:
             self._quitar_de_lista(self.txt_pers, valores)
             n = self._anadir_a_lista(self.txt_excl, valores)
             self._guardar_preferencias()
-            self.estado(f"{n} dato(s) añadidos a «No ocultar nunca».")
+            self.estado(_('{0} dato(s) añadidos a «No ocultar nunca».').format(n))
         self._marcar_seleccion(ocultar)
         self.an.excluidas = self._lista_nunca()
         self.an.personalizadas = self._personalizadas()
@@ -1334,7 +1351,7 @@ class App:
 
     def volver(self):
         self.mostrar(1)
-        self.estado("Listo")
+        self.estado(_('Listo'))
 
     def guardar(self):
         self._reguardando = False
@@ -1345,20 +1362,17 @@ class App:
     def _fin_guardar(self, salidas, avisos, clave):
         self._ocupado(False)
         self._limpiar_temporal()
-        self.estado("Documentos guardados")
+        self.estado(_('Documentos guardados'))
         self.salidas, self.clave = salidas, clave
         for w in self.lista_fin.winfo_children():
             w.destroy()
         for s in salidas:
             self._fila_archivo(s, self.lista_fin, boton=False)
         total = sum(self.an.estadisticas.values())
-        self.lbl_fin.configure(text=f"{len(salidas)} archivo(s) listos para subir a la IA  ·  {total} datos ocultados\n"
-                                    f"Guardados en: {salidas[0].parent if salidas else '-'}")
+        self.lbl_fin.configure(text=_('{0} archivo(s) listos para subir a la IA  ·  {1} datos ocultados\nGuardados en: {2}').format(len(salidas), total, salidas[0].parent if salidas else '-'))
         if clave:
             self._registrar_clave(clave)
-            self.aviso_clave.configure(text="🔑  La tabla de correspondencias se ha guardado de forma privada en tu PC (fuera de la carpeta "
-                                            "de documentos, para que no la subas por error). Cuando la IA te responda, ve a la pestaña "
-                                            "«Restaurar» para recuperar los datos reales.")
+            self.aviso_clave.configure(text=_('🔑  La tabla de correspondencias se ha guardado de forma privada en tu PC (fuera de la carpeta de documentos, para que no la subas por error). Cuando la IA te responda, ve a la pestaña «Restaurar» para recuperar los datos reales.'))
             self.aviso_clave.pack(side="bottom", padx=60, pady=(10, 0), fill="x", ipady=8, ipadx=10,
                                   before=self.lista_fin._parent_frame)
         else:
@@ -1366,7 +1380,7 @@ class App:
         self._mostrar_comprobacion()
         todos = list(dict.fromkeys(self.avisos_analisis + avisos))
         self.lbl_avisos.configure(text="".join("⚠  " + a + "\n" for a in todos) +
-                                  "Revisa los documentos antes de subirlos: ninguna detección automática es perfecta.")
+                                  _('Revisa los documentos antes de subirlos: ninguna detección automática es perfecta.'))
         self.mostrar(3)
 
     # ================================================================ comprobación final
@@ -1381,18 +1395,17 @@ class App:
         sosp = getattr(self, "sospechas", [])
         if not sosp:
             m.configure(fg_color=("#dcfce7", "#052e16"))
-            ctk.CTkLabel(m, text="✓  Comprobación final: no queda nada con pinta de dato personal en los archivos guardados "
-                                 "(texto, comentarios, propiedades, enlaces ni partes ocultas).", font=fuente(12, "bold"),
+            ctk.CTkLabel(m, text=_('✓  Comprobación final: no queda nada con pinta de dato personal en los archivos guardados (texto, comentarios, propiedades, enlaces ni partes ocultas).'), font=fuente(12, "bold"),
                          text_color=("#166534", "#86efac"), wraplength=800, justify="left", anchor="w"
                          ).pack(fill="x", padx=12, pady=8)
             return
         m.configure(fg_color=("#fef3c7", "#422006"))
         ambar = ("#92400e", "#fcd34d")
-        titulo = (f"⚠  La comprobación final ha encontrado {len(sosp)} posible(s) dato(s) personal(es) que siguen a la vista. "
-                  "Desmarca los que no lo sean y pulsa el botón para ocultarlos también.")
+        titulo = _("⚠  La comprobación final ha encontrado {0} posible(s) dato(s) personal(es) que siguen a la vista. "
+                   "Desmarca los que no lo sean y pulsa el botón para ocultarlos también.").format(len(sosp))
         if getattr(self, "_reguardando", False):
-            titulo += ("\nSi alguno sigue apareciendo tras volver a guardar, está en una parte que el programa no puede "
-                       "modificar: revísalo a mano antes de subir el archivo.")
+            titulo += "\n" + _("Si alguno sigue apareciendo tras volver a guardar, está en una parte que el programa no puede "
+                               "modificar: revísalo a mano antes de subir el archivo.")
         ctk.CTkLabel(m, text=titulo, font=fuente(12, "bold"), text_color=ambar, wraplength=800, justify="left",
                      anchor="w").pack(fill="x", padx=12, pady=(8, 4))
         lista = ctk.CTkScrollableFrame(m, fg_color="transparent", height=min(100, 46 * len(sosp)))
@@ -1407,7 +1420,7 @@ class App:
                             font=fuente(12)).pack(anchor="w")
             ctk.CTkLabel(fila, text=s_.contexto, font=fuente(11), text_color=TEXTO_SUAVE, wraplength=760, justify="left",
                          anchor="w").pack(fill="x", padx=28)
-        ctk.CTkButton(m, text="Ocultar también y volver a guardar", height=36, font=fuente(13, "bold"),
+        ctk.CTkButton(m, text=_('Ocultar también y volver a guardar'), height=36, font=fuente(13, "bold"),
                       fg_color=PRIMARIO, hover_color=PRIMARIO_HOVER, command=self.ocultar_sospechas
                       ).pack(anchor="w", padx=12, pady=(6, 10))
 
@@ -1434,31 +1447,32 @@ class App:
         texto = "\n\n".join(partes)
         self.root.clipboard_clear()
         self.root.clipboard_append(texto)
-        self.estado(f"Copiado al portapapeles ({len(texto):,} caracteres). Pégalo en el chat de la IA con Ctrl+V.".replace(",", "."))
+        self.estado(_("Copiado al portapapeles ({0} caracteres). Pégalo en el chat de la IA con Ctrl+V.").format(
+            f"{len(texto):,}".replace(",", "." if i18n.actual() == "es" else ",")))
 
     def _accion_principal(self):
         pestana = self.tabs.get()
-        if "Texto" in pestana:
+        if pestana == _("  Texto rápido  "):
             self.anonimizar_texto_rapido()
-        elif "Restaurar" in pestana:
+        elif pestana == _("  Restaurar respuesta de la IA  "):
             self.restaurar()
         elif self.p2.winfo_ismapped():
             self.guardar()
         elif self.p1.winfo_ismapped():
             self.analizar()
 
-    def _mostrar_contexto(self, _=None):
+    def _mostrar_contexto(self, _evento=None):
         sel = self.tabla.selection()
         if not sel or not self.an:
             return
-        ctx = self.an.contexto_de(sel[0]) or "(sin contexto)"
-        self.lbl_contexto.configure(text=f"Dónde aparece:  {ctx}")
+        ctx = self.an.contexto_de(sel[0]) or _("(sin contexto)")
+        self.lbl_contexto.configure(text=_('Dónde aparece:  {0}').format(ctx))
 
     def nuevo(self):
         self.vaciar()
         self.an = None
         self.mostrar(1)
-        self.estado("Listo")
+        self.estado(_('Listo'))
 
     # ================================================================ restaurar
     # ---- claves
@@ -1475,14 +1489,14 @@ class App:
                 datos = json.loads(ruta.read_text(encoding="utf-8"))
                 fecha = datetime.fromisoformat(datos.get("creado", "")).strftime("%d/%m/%Y %H:%M")
                 arch = datos.get("archivos", [])
-                desc = ", ".join(Path(a).name for a in arch[:2]) + (f" y {len(arch) - 2} más" if len(arch) > 2 else "")
+                desc = ", ".join(Path(a).name for a in arch[:2]) + (_(" y {0} más").format(len(arch) - 2) if len(arch) > 2 else "")
                 self.mapa_claves[f"{fecha}  ·  {desc}"] = str(ruta)
             except Exception:
                 continue
         actual = self.var_clave_rest.get()
         if actual and actual not in self.mapa_claves.values() and Path(actual).exists():
-            self.mapa_claves[f"Archivo: {Path(actual).name}"] = actual
-        valores = list(self.mapa_claves) or ["(no hay claves todavía)"]
+            self.mapa_claves[_("Archivo:") + " " + Path(actual).name] = actual
+        valores = list(self.mapa_claves) or [_("(no hay claves todavía)")]
         self.menu_claves.configure(values=valores)
         elegido = next((k for k, v in self.mapa_claves.items() if v == actual), valores[0])
         self.menu_claves.set(elegido)
@@ -1494,7 +1508,7 @@ class App:
             self.var_clave_rest.set(self.mapa_claves[valor])
 
     def elegir_clave(self):
-        r = filedialog.askopenfilename(title="Elige el archivo de clave", filetypes=[("Clave", "*.json")])
+        r = filedialog.askopenfilename(title=_("Elige el archivo de clave"), filetypes=[(_("Clave"), "*.json")])
         if r:
             self.var_clave_rest.set(r)
             self._refrescar_claves()
@@ -1504,30 +1518,29 @@ class App:
             datos = json.loads(Path(self.var_clave_rest.get()).read_text(encoding="utf-8"))
             return datos.get("correspondencias", datos)
         except Exception:
-            messagebox.showerror(APP, "No hay ninguna clave elegida o no se puede leer. Anonimiza primero un documento "
-                                      "o un texto, o elige la clave con «Otra clave…».")
+            messagebox.showerror(APP, _('No hay ninguna clave elegida o no se puede leer. Anonimiza primero un documento o un texto, o elige la clave con «Otra clave…».'))
             return None
 
     def restaurar_archivos(self):
         originales = self._originales()
         if originales is None:
             return
-        rutas = filedialog.askopenfilenames(title="Elige el archivo que te ha devuelto la IA",
-                                            filetypes=[("Documentos", " ".join("*" + e for e in FORMATOS))])
+        rutas = filedialog.askopenfilenames(title=_("Elige el archivo que te ha devuelto la IA"),
+                                            filetypes=[(_("Documentos"), " ".join("*" + e for e in FORMATOS))])
         hechos, total = [], 0
         for r in rutas:
             try:
                 rest = Restaurador(originales)
-                salida, _ = anonimizar_archivo(Path(r), Path(r).parent, rest, sufijo="_restaurado")
+                salida, _avisos = anonimizar_archivo(Path(r), Path(r).parent, rest, sufijo="_restaurado")
                 hechos.append(salida)
                 total += sum(rest.estadisticas.values())
             except Exception as e:
                 registrar_error()
-                messagebox.showerror(APP, f"No se ha podido restaurar {Path(r).name}:\n{e}")
+                messagebox.showerror(APP, _('No se ha podido restaurar {0}:\n{1}').format(Path(r).name, e))
         if hechos:
-            self.estado(f"{len(hechos)} archivo(s) restaurado(s) · {total} datos recuperados")
-            if messagebox.askyesno(APP, f"Listo: {total} datos recuperados.\n\nSe ha guardado como\n"
-                                        + "\n".join(h.name for h in hechos) + "\n\n¿Quieres abrirlo ahora?"):
+            self.estado(_('{0} archivo(s) restaurado(s) · {1} datos recuperados').format(len(hechos), total))
+            if messagebox.askyesno(APP, _('Listo: {0} datos recuperados.\n\nSe ha guardado como\n').format(total)
+                                        + "\n".join(h.name for h in hechos) + _('\n\n¿Quieres abrirlo ahora?')):
                 abrir(hechos[0])
 
     def restaurar(self):
@@ -1547,26 +1560,36 @@ class App:
     def copiar(self):
         self.root.clipboard_clear()
         self.root.clipboard_append(self.txt_out.get("1.0", "end-1c"))
-        self.estado("Resultado copiado al portapapeles")
+        self.estado(_('Resultado copiado al portapapeles'))
 
     # ================================================================ varios
     def cambiar_tema(self, valor):
-        modo = {"Sistema": "System", "Claro": "Light", "Oscuro": "Dark"}[valor]
+        modo = next((k for k, v in TEMAS.items() if v == valor), "System")
         ctk.set_appearance_mode(modo)
         self.cfg["tema"] = modo
         guardar_config(self.cfg)
         self._estilo_tabla()
 
+    def cambiar_idioma(self, valor):
+        codigo = next((k for k, v in i18n.IDIOMAS.items() if v == valor), "es")
+        if codigo == i18n.actual():
+            return
+        self.cfg["idioma"] = codigo
+        self._guardar_preferencias()
+        if messagebox.askyesno(APP, i18n.texto_reinicio(codigo)):
+            self.cerrar()
+            reiniciar()
+
     def acerca_de(self):
         v = ctk.CTkToplevel(self.root)
-        v.title(f"Acerca de {APP}")
+        v.title(_('Acerca de {0}').format(APP))
         self.root.update_idletasks()
         v.geometry(f"620x600+{self.root.winfo_rootx() + 80}+{self.root.winfo_rooty() + 40}")
         v.transient(self.root)
         v.after(50, v.grab_set)
-        ctk.CTkLabel(v, text=f"Anonimizador de documentos  ·  versión {__version__}{'  (portable)' if PORTABLE else ''}",
+        ctk.CTkLabel(v, text=_('Anonimizador de documentos  ·  versión {0}{1}').format(__version__, '  (portable)' if PORTABLE else ''),
                      font=fuente(16, "bold")).pack(anchor="w", padx=22, pady=(18, 8))
-        texto = (
+        texto = _(
             "Elimina datos personales de PDF (también escaneados), Word, Excel, PowerPoint, OpenDocument, correos, "
             "CSV y TXT antes de subirlos a herramientas de IA.\n\n"
             "Privacidad: todos los documentos se procesan en este equipo y nunca se envían a ningún sitio. "
@@ -1577,8 +1600,8 @@ class App:
             "cumplimiento del RGPD.\n\n"
             "Software libre bajo licencia GNU AGPL-3.0 o posterior, SIN NINGUNA GARANTÍA. "
             "Puedes redistribuirlo y modificarlo según esa licencia.\n"
-            f"Código fuente: {REPO}\n\n"
-            f"Configuración y registro de errores en:\n{DATOS}")
+            "Código fuente: {0}\n\n"
+            "Configuración y registro de errores en:\n{1}").format(REPO, DATOS)
         caja = ctk.CTkTextbox(v, font=fuente(12), wrap="word", height=330, fg_color="transparent")
         caja.pack(fill="both", expand=True, padx=16)
         caja.insert("1.0", texto)
@@ -1586,7 +1609,7 @@ class App:
         fila = ctk.CTkFrame(v, fg_color="transparent")
         fila.pack(fill="x", padx=22, pady=(8, 4))
         if actualizaciones.desactivada_por_entorno():
-            ctk.CTkLabel(fila, text="La comprobación de versiones nuevas está desactivada en este equipo.",
+            ctk.CTkLabel(fila, text=_('La comprobación de versiones nuevas está desactivada en este equipo.'),
                          font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w")
         else:
             var = tk.BooleanVar(value=bool(self.cfg.get("buscar_actualizaciones")))
@@ -1594,11 +1617,11 @@ class App:
             def cambiar():
                 self.cfg["buscar_actualizaciones"] = var.get()
                 guardar_config(self.cfg)
-            ctk.CTkSwitch(fila, text="Buscar versiones nuevas al arrancar", variable=var, command=cambiar,
+            ctk.CTkSwitch(fila, text=_('Buscar versiones nuevas al arrancar'), variable=var, command=cambiar,
                           font=fuente(12)).pack(side="left")
-            boton_secundario(fila, text="Buscar ahora", width=120,
+            boton_secundario(fila, text=_('Buscar ahora'), width=120,
                              command=lambda: self._buscar_actualizaciones(manual=True)).pack(side="right")
-        ctk.CTkButton(v, text="Cerrar", width=120, command=v.destroy).pack(pady=(8, 16))
+        ctk.CTkButton(v, text=_('Cerrar'), width=120, command=v.destroy).pack(pady=(8, 16))
 
     # ================================================================ actualizaciones
     def _arranque_actualizaciones(self):
@@ -1608,9 +1631,7 @@ class App:
             return   # la bienvenida pregunta y lanza la comprobación al cerrarla
         pref = self.cfg.get("buscar_actualizaciones")
         if pref is None:
-            pref = messagebox.askyesno(APP, "¿Quieres que el programa te avise al arrancar cuando haya una versión nueva?\n\n"
-                                            "Solo consulta la página pública de versiones en GitHub. No envía documentos, "
-                                            "textos ni datos personales. Puedes cambiarlo en «Acerca de».")
+            pref = messagebox.askyesno(APP, _('¿Quieres que el programa te avise al arrancar cuando haya una versión nueva?\n\nSolo consulta la página pública de versiones en GitHub. No envía documentos, textos ni datos personales. Puedes cambiarlo en «Acerca de».'))
             self.cfg["buscar_actualizaciones"] = bool(pref)
             guardar_config(self.cfg)
         if pref:
@@ -1628,22 +1649,22 @@ class App:
     def _resultado_actualizacion(self, info, manual, conectado):
         if not info:
             if manual:
-                messagebox.showinfo(APP, f"Tienes la última versión ({__version__})." if conectado else
-                                    "No se ha podido comprobar. Revisa la conexión a Internet e inténtalo más tarde.")
+                messagebox.showinfo(APP, _('Tienes la última versión ({0}).').format(__version__) if conectado else
+                                    _('No se ha podido comprobar. Revisa la conexión a Internet e inténtalo más tarde.'))
             return
         v = ctk.CTkToplevel(self.root)
-        v.title("Versión nueva disponible")
+        v.title(_('Versión nueva disponible'))
         self.root.update_idletasks()
         v.geometry(f"540x210+{self.root.winfo_rootx() + 120}+{self.root.winfo_rooty() + 80}")
         v.resizable(False, False)
         v.transient(self.root)
         v.after(50, v.lift)
-        ctk.CTkLabel(v, text=f"Hay una versión nueva: {info['version']}", font=fuente(18, "bold")).pack(pady=(22, 4))
-        ctk.CTkLabel(v, text=f"Tienes la {__version__}. Descárgala desde la página oficial del proyecto en GitHub"
-                             + (" (archivo «Portable» .zip)." if PORTABLE else " (archivo «Setup» .exe)."),
+        ctk.CTkLabel(v, text=_('Hay una versión nueva: {0}').format(info['version']), font=fuente(18, "bold")).pack(pady=(22, 4))
+        ctk.CTkLabel(v, text=_('Tienes la {0}. Descárgala desde la página oficial del proyecto en GitHub').format(__version__)
+                             + (_(' (archivo «Portable» .zip).') if PORTABLE else _(' (archivo «Setup» .exe).')),
                      font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20)
-        ctk.CTkLabel(v, text="Para conservar ajustes y claves, copia la carpeta «datos» a la versión nueva." if PORTABLE
-                     else "Instálala encima: tus ajustes y claves se conservan.",
+        ctk.CTkLabel(v, text=_('Para conservar ajustes y claves, copia la carpeta «datos» a la versión nueva.') if PORTABLE
+                     else _('Instálala encima: tus ajustes y claves se conservan.'),
                      font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20, pady=(6, 0))
         fila = ctk.CTkFrame(v, fg_color="transparent")
         fila.pack(pady=20)
@@ -1657,10 +1678,10 @@ class App:
             self.cfg["omitir_version"] = info["version"]
             guardar_config(self.cfg)
             v.destroy()
-        ctk.CTkButton(fila, text="Descargar", width=130, height=38, font=fuente(13, "bold"), command=descargar
+        ctk.CTkButton(fila, text=_('Descargar'), width=130, height=38, font=fuente(13, "bold"), command=descargar
                       ).pack(side="left", padx=6)
-        boton_secundario(fila, text="Más tarde", width=110, height=38, command=v.destroy).pack(side="left", padx=6)
-        boton_secundario(fila, text="Omitir esta versión", width=150, height=38, command=omitir).pack(side="left", padx=6)
+        boton_secundario(fila, text=_('Más tarde'), width=110, height=38, command=v.destroy).pack(side="left", padx=6)
+        boton_secundario(fila, text=_('Omitir esta versión'), width=150, height=38, command=omitir).pack(side="left", padx=6)
 
     def _limpiar_temporal(self):
         if self.temporal and self.temporal.exists():

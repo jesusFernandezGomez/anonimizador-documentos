@@ -57,13 +57,97 @@ def decidir_imagen(an, datos: bytes, donde: str, cache: dict):
 
 
 # ======================================================================= PDF
-def _marcar(pagina, r, etq, an):
+_FUENTES_BASE14 = {("sans", False, False): "helv", ("sans", True, False): "hebo", ("sans", False, True): "heit",
+                   ("sans", True, True): "hebi", ("serif", False, False): "tiro", ("serif", True, False): "tibo",
+                   ("serif", False, True): "tiit", ("serif", True, True): "tibi", ("mono", False, False): "cour",
+                   ("mono", True, False): "cobo", ("mono", False, True): "coit", ("mono", True, True): "cobi"}
+
+
+def _estilo_original(spans, r):
+    """Fuente, tamaño y color del texto original que hay bajo r, para que la sustitución se parezca."""
+    import fitz
+    mejor, area = None, 0.0
+    for sp in spans:
+        a = abs(fitz.Rect(sp["bbox"]) & r)
+        if a > area:
+            mejor, area = sp, a
+    if not mejor:
+        return "helv", None, (0, 0, 0), None
+    nombre = (mejor.get("font") or "").lower()
+    if any(x in nombre for x in ("cour", "mono", "consol", "code")):
+        familia = "mono"
+    elif any(x in nombre for x in ("times", "serif", "roman", "tiro", "tibo", "georgia", "garamond", "cambria", "book",
+                                  "minion", "palatino")) and "sans" not in nombre:
+        familia = "serif"
+    else:
+        familia = "sans"
+    flags = mejor.get("flags", 0)
+    negrita = bool(flags & 16) or "bold" in nombre or "black" in nombre or nombre.endswith(("bo", "bi"))
+    cursiva = bool(flags & 2) or "italic" in nombre or "oblique" in nombre
+    c = mejor.get("color", 0)
+    color = ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255)
+    base = mejor.get("origin", (0, None))[1]
+    return _FUENTES_BASE14[(familia, negrita, cursiva)], mejor.get("size"), color, base
+
+
+def _marcar(pagina, r, etq, an, spans=(), pendientes=None):
+    """Marca r para borrar de verdad lo que hay debajo. El texto sustituto se escribe después, con la fuente,
+    el tamaño, el color y la línea base del original (así no se descuadran tablas ni párrafos)."""
     import fitz
     if an.modo == "tachado":
         pagina.add_redact_annot(r, fill=(0, 0, 0))
-    else:
-        tam = max(4, min(r.height * 0.75, r.width / (max(len(etq), 1) * 0.55)))
-        pagina.add_redact_annot(r, text=etq, fontname="helv", fontsize=tam, fill=(0.92, 0.92, 0.92), text_color=(0, 0, 0))
+        return
+    # Etiquetas: fondo gris claro para que se vea qué se ha ocultado. Seudónimos: sin fondo, que parezca el original.
+    relleno = False if an.modo == "seudonimo" else (0.92, 0.92, 0.92)
+    if not etq or pendientes is None:
+        pagina.add_redact_annot(r, fill=relleno if etq else (0.92, 0.92, 0.92))
+        return
+    pagina.add_redact_annot(r, fill=relleno)
+    fuente, tam, color, base = _estilo_original(spans, r)
+    tam = tam or r.height * 0.8
+    ancho = fitz.get_text_length(etq, fontname=fuente, fontsize=tam)
+    if ancho > r.width + 1:
+        tam *= (r.width + 1) / ancho
+    tam = max(4, tam)
+    if base is None or not (r.y0 - 1 <= base <= r.y1 + 1):
+        base = r.y1 - (r.height - tam) / 2 - tam * 0.22
+    pendientes.append((fitz.Point(r.x0, base), etq, fuente, tam, color))
+
+
+def _limite_de_palabra(r, palabras):
+    """True si el rectángulo encontrado empieza y acaba en límite de palabra («Gil» no dentro de «Gilberto»)."""
+    import fitz
+    tol = 1.5
+    dentro = [w for w in palabras if fitz.Rect(w[:4]).intersects(r) and abs(fitz.Rect(w[:4]) & r) > 0.3 * abs(fitz.Rect(w[:4]))]
+    if not dentro:
+        return True
+    ini = min(dentro, key=lambda w: w[0])
+    fin = max(dentro, key=lambda w: w[2])
+    texto_ini, texto_fin = ini[4], fin[4]
+
+    def letra(c):
+        return c.isalnum()
+    # el principio de r coincide con el principio de la palabra (o lo que hay antes no es letra)
+    ok_ini = r.x0 <= ini[0] + tol or not letra(texto_ini[max(0, int((r.x0 - ini[0]) / max(1e-3, (ini[2] - ini[0]) / max(1, len(texto_ini)))) - 1)])
+    ok_fin = r.x1 >= fin[2] - tol or not letra(texto_fin[min(len(texto_fin) - 1, int((r.x1 - fin[0]) / max(1e-3, (fin[2] - fin[0]) / max(1, len(texto_fin)))))])
+    return ok_ini and ok_fin
+
+
+def _no_cruzar_lineas_cortas(h, texto):
+    """En PDF las líneas se juntan para encontrar datos partidos en dos líneas. Pero en tablas y formularios
+    eso pega celdas: «Ana Gil Romero» + «Empleado» + «DNI». Si un nombre cruza un salto de línea y la línea
+    es corta (celda, título), se corta en el salto."""
+    from .detectores import Hallazgo, _recortar_persona
+    if h.tipo != "PERSONA" or "\n" not in texto[h.inicio:h.fin]:
+        return h
+    corte = texto.index("\n", h.inicio)
+    linea = texto[texto.rfind("\n", 0, h.inicio) + 1:corte]
+    siguiente = texto[corte + 1:h.fin]
+    from .detectores import _tiene_nombre_conocido
+    if len(linea.split()) > 6 and len(siguiente.split()) <= 2 and _tiene_nombre_conocido(siguiente):
+        return h   # párrafo normal: «… firmado por Juan García\nLópez» sigue siendo un nombre
+    nuevo = _recortar_persona(Hallazgo(h.inicio, corte, h.tipo, texto[h.inicio:corte]))
+    return nuevo
 
 
 def anonimizar_pdf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list):
@@ -98,8 +182,15 @@ def anonimizar_pdf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list
             else:
                 sin_texto += 1
         # Se sustituyen los saltos de línea por espacios (misma longitud) para detectar datos partidos en dos líneas
-        hallazgos = sorted(an.hallazgos(texto.replace("\n", " "), ocr=es_ocr), key=lambda h: -(h.fin - h.inicio))
-        usados = []
+        hallazgos = [_no_cruzar_lineas_cortas(h, texto) for h in an.hallazgos(texto.replace("\n", " "), ocr=es_ocr)]
+        hallazgos = sorted((h for h in hallazgos if h), key=lambda h: -(h.fin - h.inicio))
+        usados, pendientes = [], []
+        try:
+            spans = [sp for b in pagina.get_text("dict", textpage=tp)["blocks"] for ln in b.get("lines", ())
+                     for sp in ln.get("spans", ()) if sp.get("text", "").strip()]
+            palabras = pagina.get_text("words", textpage=tp)
+        except Exception:
+            spans, palabras = [], []
         for h in hallazgos:
             etq = an.etiqueta(h.tipo, h.texto)
             fragmentos = [f for f in texto[h.inicio:h.fin].split("\n") if f.strip()]
@@ -110,8 +201,10 @@ def anonimizar_pdf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list
                 for r in rects:
                     if any(abs((r & u).get_area()) > 0.5 * r.get_area() for u in usados if r.intersects(u)):
                         continue
+                    if not _limite_de_palabra(r, palabras):
+                        continue
                     usados.append(r)
-                    _marcar(pagina, r, etq, an)
+                    _marcar(pagina, r, etq, an, spans, pendientes)
         # Imágenes: fotos, firmas, DNI escaneados...
         if _modo_imagenes(an) != "no":
             for info in imagenes:
@@ -150,7 +243,13 @@ def anonimizar_pdf(ruta_in: Path, ruta_out: Path, an: Anonimizador, avisos: list
                     _marcar(pagina, bbox, etq if an.modo != "tachado" else "", an)
                     n_imagenes += 1
         # Se elimina de verdad lo que hay bajo las zonas marcadas (texto y píxeles), no es un recuadro encima
-        pagina.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS)
+        # (las líneas y fondos de tablas no se tocan: solo texto e imágenes bajo las zonas marcadas)
+        pagina.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+        for punto, etq, fuente, tam, color in pendientes:
+            try:
+                pagina.insert_text(punto, etq, fontname=fuente, fontsize=tam, color=color)
+            except Exception:
+                pagina.insert_text(punto, etq, fontname="helv", fontsize=tam, color=color)
     if sin_texto:
         avisos.append(f"{sin_texto} página(s) escaneadas no se han podido leer con OCR: revísalas a mano.")
     if paginas_ocr:

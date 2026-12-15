@@ -8,7 +8,7 @@
 
 Aplicación de escritorio para Windows que anonimiza documentos **en local: tus documentos nunca salen de tu PC**, para poder subirlos a una IA sin datos personales. Después permite restaurar los datos reales en la respuesta de la IA.
 
-**Versión estable:** 4.6.0
+**Versión estable:** 4.7.0
 
 ![Revisión de los datos detectados](docs/capturas/2_revisar.png)
 
@@ -35,6 +35,7 @@ Los seudónimos son coherentes (la misma persona siempre recibe el mismo nombre 
 
 ## Qué hace
 - **Formatos:** PDF (también escaneados, con OCR local), Word, Excel, PowerPoint, LibreOffice (.odt/.ods/.odp), correos (.eml/.msg), TXT, CSV y Markdown.
+- **Interfaz en español o inglés:** se elige arriba a la derecha.
 - **Detecta:** nombres, DNI/NIE, teléfonos, emails, IBAN, tarjetas, NSS, direcciones, fechas de nacimiento, etc. Funciona en español, catalán, gallego, euskera e inglés, con una IA local de nombres (RoBERTa-BNE, un modelo en español que funciona sin Internet). Consulta el [informe de precisión](docs/PRECISION.md).
 - **Perfiles por sector:** General, Sanitario, Legal y RR. HH.
 - **Imágenes:** tapa fotos con caras, firmas e imágenes con datos.
@@ -56,7 +57,7 @@ Cada archivo tiene su `.sha256` para comprobar que la descarga está íntegra. L
 El instalador y el zip los crea GitHub automáticamente al publicar cada versión; el flujo está en `.github/workflows/instalador.yml`.
 
 ## Crear el instalador a mano
-Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.6.0.exe`. Más detalles en `LEEME.txt`.
+Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.7.0.exe`. Más detalles en `LEEME.txt`.
 
 ## Desarrollo
 ```
