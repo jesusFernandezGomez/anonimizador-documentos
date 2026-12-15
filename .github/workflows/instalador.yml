@@ -1,6 +1,9 @@
 # Crea el instalador de Windows y lo adjunta a la versión (release) de GitHub.
 # Se ejecuta solo al publicar una versión, o a mano desde la pestaña Actions («Run workflow»).
 # A mano: si la versión no existe todavía, se crea con las notas de .github/notas/<etiqueta>.md
+#
+# Firma con SignPath (opcional): se activa sola cuando existen la variable del repositorio
+# SIGNPATH_ORGANIZATION_ID y el secreto SIGNPATH_API_TOKEN. Ver CODE_SIGNING_POLICY.md.
 name: Crear instalador de Windows
 
 on:
@@ -9,11 +12,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Etiqueta de la versión (p. ej. v4.2.1)"
+        description: "Etiqueta de la versión (p. ej. v4.2.1), o «prueba» para compilar sin publicar"
         required: true
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   instalador:
@@ -21,6 +25,7 @@ jobs:
     timeout-minutes: 60
     env:
       ETIQUETA: ${{ github.event.release.tag_name || inputs.version }}
+      FIRMAR: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,10 +48,14 @@ jobs:
       - name: Pruebas automáticas
         run: python -m pytest -q tests
 
+      - name: Metadatos de Windows (nombre de producto y versión)
+        run: python instalador/version_info.py
+
       - name: Empaquetar con PyInstaller
         shell: cmd
         run: >
           pyinstaller --noconfirm --clean --windowed --name Anonimizador --icon icono.ico
+          --version-file instalador\version_info.txt
           --add-data "icono.ico;." --add-data "icono.png;." --add-data "tessdata;tessdata"
           --collect-all pptx --collect-all extract_msg --collect-data cv2
           --collect-all customtkinter --collect-all tkinterdnd2 --hidden-import PIL._tkinter_finder
@@ -64,6 +73,36 @@ jobs:
           Get-Content "$dir\autotest_resultado.txt" -Encoding utf8
           if ($p.ExitCode -ne 0) { throw "La autoprueba ha fallado" }
 
+      - name: Subir el programa sin firmar
+        if: env.FIRMAR == 'true'
+        id: exe_sin_firmar
+        uses: actions/upload-artifact@v4
+        with:
+          name: programa-sin-firmar
+          path: dist/Anonimizador/Anonimizador.exe
+          if-no-files-found: error
+
+      - name: Firmar el programa con SignPath
+        if: env.FIRMAR == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: anonimizador-documentos
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: programa
+          github-artifact-id: ${{ steps.exe_sin_firmar.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/firmado-programa
+
+      - name: Usar el programa firmado
+        if: env.FIRMAR == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item dist\firmado-programa\Anonimizador.exe dist\Anonimizador\Anonimizador.exe -Force
+          Get-AuthenticodeSignature dist\Anonimizador\Anonimizador.exe | Format-List Status, SignerCertificate
+
       - name: Crear el instalador con Inno Setup
         shell: pwsh
         run: |
@@ -73,7 +112,45 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup ha fallado" }
           Get-ChildItem dist\*.exe
 
+      - name: Subir el instalador sin firmar
+        if: env.FIRMAR == 'true'
+        id: setup_sin_firmar
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-sin-firmar
+          path: dist/Anonimizador_Setup_*.exe
+          if-no-files-found: error
+
+      - name: Firmar el instalador con SignPath
+        if: env.FIRMAR == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: anonimizador-documentos
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: instalador
+          github-artifact-id: ${{ steps.setup_sin_firmar.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/firmado-instalador
+
+      - name: Usar el instalador firmado
+        if: env.FIRMAR == 'true'
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\firmado-instalador\*.exe | Copy-Item -Destination dist -Force
+          Get-ChildItem dist\Anonimizador_Setup_*.exe | Get-AuthenticodeSignature | Format-List Path, Status
+
+      - name: Guardar el instalador de prueba
+        if: env.ETIQUETA == 'prueba'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-prueba
+          path: dist/Anonimizador_Setup_*.exe
+
       - name: Adjuntar el instalador a la versión
+        if: env.ETIQUETA != 'prueba'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

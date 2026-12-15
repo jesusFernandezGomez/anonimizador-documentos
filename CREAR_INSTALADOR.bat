@@ -36,7 +36,8 @@ echo [3/5] Ejecutando las pruebas automaticas...
 python -m pytest -q tests || goto :error
 
 echo [4/5] Empaquetando el programa (tarda unos minutos)...
-pyinstaller --noconfirm --clean --windowed --name Anonimizador --icon icono.ico ^
+python instalador\version_info.py || goto :error
+pyinstaller --noconfirm --clean --windowed --name Anonimizador --icon icono.ico --version-file instalador\version_info.txt ^
   --add-data "icono.ico;." --add-data "icono.png;." --add-data "tessdata;tessdata" ^
   --collect-all pptx --collect-all extract_msg --collect-data cv2 ^
   --collect-all customtkinter --collect-all tkinterdnd2 --hidden-import PIL._tkinter_finder ^
