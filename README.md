@@ -8,7 +8,7 @@
 
 Aplicación de escritorio para Windows que anonimiza documentos **en local, sin Internet**, para poder subirlos a una IA sin datos personales. Después permite restaurar los datos reales en la respuesta de la IA.
 
-**Versión estable:** 4.3.0
+**Versión estable:** 4.3.1
 
 ![Revisión de los datos detectados](docs/capturas/2_revisar.png)
 
@@ -55,7 +55,7 @@ Cada archivo tiene su `.sha256` para comprobar que la descarga está íntegra. C
 El instalador y el zip los crea GitHub automáticamente al publicar cada versión; el flujo está en `.github/workflows/instalador.yml`.
 
 ## Crear el instalador a mano
-Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.3.0.exe`. Más detalles en `LEEME.txt`.
+Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.3.1.exe`. Más detalles en `LEEME.txt`.
 
 ## Desarrollo
 ```

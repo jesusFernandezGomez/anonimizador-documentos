@@ -19,6 +19,32 @@ APELLIDOS = ("Romero Vidal Navarro Molina Ortega Delgado Castro Ortiz Rubio Mar�
              "Márquez Peña Flores Cabrera Campos Fuentes Carrasco Diez Caballero Reyes Nieto Aguilar Pascual "
              "Santana Herrero Montero Hidalgo Lorenzo Giménez Ibáñez Ferrer Durán Vicente Benítez Mora Arias "
              "Varela Soler Esteban Bravo Rojas Pastor Parra Crespo").split()
+_MUJERES = NOMBRES[:NOMBRES.index("Hugo")]
+_HOMBRES = NOMBRES[NOMBRES.index("Hugo"):]
+_FEMENINOS_SIN_A = set("""carmen pilar isabel ines raquel beatriz belen mercedes dolores consuelo rocio nieves soledad
+montserrat esther ester lourdes ruth noemi maite itziar miren elisabet mar sol luz rosario amparo asuncion
+concepcion encarnacion abigail mariluz araceli inmaculada""".split())
+_MASCULINOS_CON_A = set("borja luca joshua jonatan".split())
+
+
+def _es_apellido(palabra):
+    from .nombres import APELLIDOS as APELLIDOS_REALES, NOMBRES as NOMBRES_REALES
+    p = _ascii(palabra).lower().strip(".,")
+    return (p in {_ascii(a).lower() for a in APELLIDOS} or p in APELLIDOS_REALES) and p not in NOMBRES_REALES
+
+
+def _genero(nombre):
+    """«f», «m» o None según el primer nombre (heurística sencilla para que «Dña. María» no pase a «Dña. Hugo»)."""
+    n = _ascii(nombre).lower().strip(".,")
+    if not n.isalpha() or len(n) < 2:
+        return None
+    if n in _FEMENINOS_SIN_A:
+        return "f"
+    if n.endswith("a") and n not in _MASCULINOS_CON_A:
+        return "f"
+    return "m"
+
+
 _CALLES = ("Calle", "Avenida", "Plaza", "Paseo", "Calle", "Calle")
 _LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
 _CONSONANTES = "BCDFGHJKLMNPRSTVWXYZ"
@@ -75,12 +101,14 @@ class GeneradorSeudonimos:
         palabras = [p for p in re.split(r"\s+", original.strip()) if p]
         n = len(palabras)
 
+        genero = _genero(palabras[0]) if palabras else None
+        lista = _MUJERES if genero == "f" else _HOMBRES if genero == "m" else NOMBRES
+
         def fab():
-            nombre = self.rnd.choice(NOMBRES)
+            nombre = self.rnd.choice(lista)
             if n <= 1:
                 # un solo nombre o un solo apellido: se respeta (si parece apellido, otro apellido)
-                return self.rnd.choice(APELLIDOS) if original.strip().lower() in {_ascii(a).lower() for a in APELLIDOS} \
-                    else nombre
+                return self.rnd.choice(APELLIDOS) if _es_apellido(original) else nombre
             ap = self.rnd.sample(APELLIDOS, 2)
             return f"{nombre} {ap[0]}" if n == 2 else f"{nombre} {ap[0]} {ap[1]}"
         v = self._unico(fab)

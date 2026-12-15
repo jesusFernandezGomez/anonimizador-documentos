@@ -67,3 +67,15 @@ def test_documentos_con_seudonimos(tmp_path):
     rest, _ = anonimizar_archivo(salidas[0], tmp_path / "rest", Restaurador(an.correspondencias_clave()),
                                  sufijo="_restaurado")
     assert "Juan Carlos García López" in extraer_texto(rest) and "12345678Z" in extraer_texto(rest)
+
+
+def test_tratamiento_y_genero_en_seudonimos():
+    from anonimizador.nombres import TITULOS
+    import re
+    assert re.match(rf"{TITULOS}\s+", "Dª. María Fernández")
+    from anonimizador.seudonimos import GeneradorSeudonimos, _MUJERES, _HOMBRES
+    g = GeneradorSeudonimos(7)
+    for _ in range(20):
+        assert g.generar("PERSONA", "María Fernández Ruiz").split()[0] in _MUJERES
+        assert g.generar("PERSONA", "Juan García López").split()[0] in _HOMBRES
+    assert g.generar("PERSONA", "García").split()[0] not in _MUJERES + _HOMBRES

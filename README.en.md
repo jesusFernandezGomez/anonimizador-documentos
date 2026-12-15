@@ -10,7 +10,7 @@ A Windows desktop app that anonymizes documents **locally, with no Internet conn
 
 The user interface is in Spanish. Detection works for Spanish, Catalan, Galician, Basque and English text.
 
-**Stable version:** 4.3.0
+**Stable version:** 4.3.1
 
 ![Reviewing the detected data](docs/capturas/2_revisar.png)
 

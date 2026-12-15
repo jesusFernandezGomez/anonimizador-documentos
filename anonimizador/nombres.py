@@ -62,7 +62,7 @@ thompson moore clark lewis walker hall young king wright scott green baker adams
 roberts evans turner phillips parker edwards collins stewart morris murphy cook rogers
 """.split()
 
-TITULOS = (r"(?:D\.ª|Dña\.?|Dª|D\.|Don|Doña|Dona|Sr\.ª|Sr\.|Sra\.|Srta\.|Sres\.|Señor|Señora|Senyor|Senyora|"
+TITULOS = (r"(?:D\.ª|Dña\.?|Dª\.?|D\.|Don|Doña|Dona|Sr\.ª|Sr\.|Sra\.|Srta\.|Sres\.|Señor|Señora|Senyor|Senyora|"
            r"Dr\.|Dra\.|Doctor|Doctora|Ilmo\.|Ilma\.|Prof\.|Mr\.?|Mrs\.?|Ms\.?|Miss|Sir|Jn\.|And\.)")
 
 NOMBRES += """

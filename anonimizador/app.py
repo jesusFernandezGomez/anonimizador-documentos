@@ -524,53 +524,116 @@ class App:
         self._aplicar_marcas()
         self.ventana_previa([(r, None) for r in self.archivos])
 
+    ZOOMS = (0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
+
     def ventana_previa(self, pares):
         if not pares:
             return
         v = ctk.CTkToplevel(self.root)
         v.title("Vista previa: antes y después")
-        self.root.update_idletasks()
-        v.geometry(f"1180x760+{self.root.winfo_rootx() + 20}+{self.root.winfo_rooty() + 10}")
-        v.transient(self.root)
-        self.previa = {"ventana": v, "pares": list(pares), "pagina": 0, "imgs": []}
+        # Ventana grande y maximizable (sin transient, que en Windows quita el botón de maximizar).
+        sw, sh = v.winfo_screenwidth(), v.winfo_screenheight()
+        v.geometry(f"{int(sw * 0.94)}x{int(sh * 0.88)}+{int(sw * 0.03)}+{int(sh * 0.03)}")
+        v.minsize(800, 520)
+        if sys.platform == "win32":
+            v.after(150, lambda: v.winfo_exists() and v.state("zoomed"))
+        v.after(200, v.lift)
+        v.focus_set()
+        self.previa = {"ventana": v, "pares": list(pares), "pagina": 0, "imgs": [], "zoom": 1.0, "modo": None}
         barra = ctk.CTkFrame(v, fg_color="transparent")
         barra.pack(fill="x", padx=14, pady=(12, 6))
-        ctk.CTkLabel(barra, text="Archivo:", font=fuente(12, "bold")).pack(side="left")
+        ctk.CTkLabel(barra, text="Archivo:", font=fuente(13, "bold")).pack(side="left")
         nombres = [o.name for o, _ in pares]
-        self.previa["menu"] = ctk.CTkOptionMenu(barra, values=nombres, width=360, dynamic_resizing=False,
-                                                command=lambda n: self._cargar_previa(nombres.index(n)))
+        self.previa["menu"] = ctk.CTkOptionMenu(barra, values=nombres, width=360, height=34, dynamic_resizing=False,
+                                                font=fuente(13), command=lambda n: self._cargar_previa(nombres.index(n)))
         self.previa["menu"].pack(side="left", padx=8)
-        self.previa["lbl_pag"] = ctk.CTkLabel(barra, text="", font=fuente(12))
-        ctk.CTkButton(barra, text="▶", width=36, command=lambda: self._pagina_previa(1)).pack(side="right")
+        # Zoom
+        ctk.CTkLabel(barra, text="Zoom:", font=fuente(13, "bold")).pack(side="left", padx=(18, 4))
+        ctk.CTkButton(barra, text="−", width=38, height=34, font=fuente(16, "bold"),
+                      command=lambda: self._zoom_previa(-1)).pack(side="left")
+        self.previa["lbl_zoom"] = ctk.CTkLabel(barra, text="100 %", width=64, font=fuente(13))
+        self.previa["lbl_zoom"].pack(side="left", padx=4)
+        ctk.CTkButton(barra, text="+", width=38, height=34, font=fuente(16, "bold"),
+                      command=lambda: self._zoom_previa(1)).pack(side="left")
+        boton_secundario(barra, text="Ajustar al ancho", width=130, height=34, font=fuente(13),
+                         command=lambda: self._zoom_previa(0)).pack(side="left", padx=8)
+        # Páginas
+        ctk.CTkButton(barra, text="▶", width=38, height=34, command=lambda: self._pagina_previa(1)).pack(side="right")
+        self.previa["lbl_pag"] = ctk.CTkLabel(barra, text="", font=fuente(13))
         self.previa["lbl_pag"].pack(side="right", padx=8)
-        ctk.CTkButton(barra, text="◀", width=36, command=lambda: self._pagina_previa(-1)).pack(side="right")
+        ctk.CTkButton(barra, text="◀", width=38, height=34, command=lambda: self._pagina_previa(-1)).pack(side="right")
         cuerpo = ctk.CTkFrame(v, fg_color="transparent")
         cuerpo.pack(fill="both", expand=True, padx=14, pady=(0, 6))
         cuerpo.grid_columnconfigure((0, 1), weight=1, uniform="p")
         cuerpo.grid_rowconfigure(1, weight=1)
-        ctk.CTkLabel(cuerpo, text="ANTES  ·  original", font=fuente(13, "bold"), text_color=("#b91c1c", "#f87171")
+        ctk.CTkLabel(cuerpo, text="ANTES  ·  original", font=fuente(14, "bold"), text_color=("#b91c1c", "#f87171")
                      ).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        ctk.CTkLabel(cuerpo, text="DESPUÉS  ·  anonimizado", font=fuente(13, "bold"), text_color=VERDE
+        ctk.CTkLabel(cuerpo, text="DESPUÉS  ·  anonimizado", font=fuente(14, "bold"), text_color=VERDE
                      ).grid(row=0, column=1, sticky="w", padx=(10, 0), pady=(0, 4))
         self.previa["izq"] = ctk.CTkFrame(cuerpo, fg_color=TARJETA, corner_radius=10, border_width=1, border_color=BORDE)
         self.previa["der"] = ctk.CTkFrame(cuerpo, fg_color=TARJETA, corner_radius=10, border_width=1, border_color=BORDE)
         self.previa["izq"].grid(row=1, column=0, sticky="nsew")
         self.previa["der"].grid(row=1, column=1, sticky="nsew", padx=(10, 0))
-        self.previa["nota"] = ctk.CTkLabel(v, text="", font=fuente(11), text_color=TEXTO_SUAVE, anchor="w")
+        self.previa["nota"] = ctk.CTkLabel(v, text="", font=fuente(12), text_color=TEXTO_SUAVE, anchor="w")
         self.previa["nota"].pack(fill="x", padx=16, pady=(0, 10))
         v.bind("<Left>", lambda e: self._pagina_previa(-1))
         v.bind("<Right>", lambda e: self._pagina_previa(1))
+        v.bind("<Prior>", lambda e: self._pagina_previa(-1))
+        v.bind("<Next>", lambda e: self._pagina_previa(1))
+        for tecla in ("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"):
+            v.bind(tecla, lambda e: self._zoom_previa(1))
+        for tecla in ("<Control-minus>", "<Control-KP_Subtract>"):
+            v.bind(tecla, lambda e: self._zoom_previa(-1))
+        v.bind("<Control-0>", lambda e: self._zoom_previa(0))
+        v.bind("<Escape>", lambda e: v.destroy())
         self._cargar_previa(0)
+
+    def _zoom_previa(self, paso):
+        """paso: +1 / -1 para acercar o alejar, 0 para volver a «ajustar al ancho» (100 %)."""
+        pv = getattr(self, "previa", None)
+        if not pv or not pv["ventana"].winfo_exists():
+            return
+        z = pv["zoom"]
+        if paso == 0:
+            z = 1.0
+        elif paso > 0:
+            z = next((n for n in self.ZOOMS if n > z + 1e-6), self.ZOOMS[-1])
+        else:
+            z = next((n for n in reversed(self.ZOOMS) if n < z - 1e-6), self.ZOOMS[0])
+        pv["zoom"] = z
+        pv["lbl_zoom"].configure(text=f"{round(z * 100)} %")
+        if pv["modo"] == "pdf":
+            self._dibujar_pdf()
+        elif pv["modo"] == "texto":
+            for c in pv.get("cajas", {}).values():
+                c.configure(font=fuente(max(8, round(14 * z))))
+
+    def _rueda_previa(self, e, horizontal=False):
+        pv = getattr(self, "previa", None)
+        if not pv or pv["modo"] != "pdf":
+            return
+        if getattr(e, "num", None) == 4:
+            pasos = -1
+        elif getattr(e, "num", None) == 5:
+            pasos = 1
+        else:
+            pasos = -1 if e.delta > 0 else 1
+        if e.state & 0x0004:  # Ctrl + rueda = zoom
+            self._zoom_previa(-pasos)
+            return "break"
+        for c in pv.get("lienzos", ()):
+            (c.xview_scroll if horizontal or e.state & 0x0001 else c.yview_scroll)(pasos * 3, "units")
+        return "break"
 
     def _cargar_previa(self, indice):
         pv = self.previa
-        pv["indice"], pv["pagina"] = indice, 0
+        pv["indice"], pv["pagina"], pv["modo"] = indice, 0, None
         original, anon = pv["pares"][indice]
         pv["menu"].set(original.name)
         for lado in ("izq", "der"):
             for w in pv[lado].winfo_children():
                 w.destroy()
-        ctk.CTkLabel(pv["der"], text="Generando vista previa…", font=fuente(13), text_color=TEXTO_SUAVE).pack(expand=True)
+        ctk.CTkLabel(pv["der"], text="Generando vista previa…", font=fuente(14), text_color=TEXTO_SUAVE).pack(expand=True)
         if anon is not None and Path(anon).exists():
             self._mostrar_previa(indice, original, anon)
             return
@@ -594,7 +657,7 @@ class App:
         if isinstance(anon, Exception):
             for w in pv["der"].winfo_children():
                 w.destroy()
-            ctk.CTkLabel(pv["der"], text=f"No se pudo generar la vista previa:\n{anon}", font=fuente(12)).pack(expand=True)
+            ctk.CTkLabel(pv["der"], text=f"No se pudo generar la vista previa:\n{anon}", font=fuente(13)).pack(expand=True)
             return
         pv["pares"][indice] = (original, anon)
         pv["actual"] = (Path(original), Path(anon))
@@ -602,50 +665,119 @@ class App:
             import fitz
             with fitz.open(original) as d:
                 pv["n_paginas"] = len(d)
-            pv["nota"].configure(text="Las zonas grises son los datos eliminados. Usa ◀ ▶ (o las flechas del teclado) para cambiar de página.")
+            pv["nota"].configure(text="Las zonas grises son los datos eliminados. Rueda del ratón: desplazar las dos páginas a la vez. "
+                                      "Ctrl + rueda o Ctrl +/−: zoom. ◀ ▶ o las flechas: cambiar de página.")
+            self._preparar_lienzos()
             self._dibujar_pdf()
         else:
             pv["n_paginas"] = 1
             pv["lbl_pag"].configure(text="")
             pv["nota"].configure(text="Vista como texto: en rojo los datos originales y en verde su sustitución. "
-                                      "Las imágenes tapadas se ven al abrir el archivo.")
+                                      "Ctrl +/− para cambiar el tamaño de la letra. Las imágenes tapadas se ven al abrir el archivo.")
             self._dibujar_texto()
+
+    def _preparar_lienzos(self):
+        """Dos lienzos con barras de desplazamiento sincronizadas (antes y después a la vez)."""
+        pv = self.previa
+        oscuro = ctk.get_appearance_mode() == "Dark"
+        lienzos, barras_v, barras_h = [], [], []
+        for lado in ("izq", "der"):
+            marco = pv[lado]
+            for w in marco.winfo_children():
+                w.destroy()
+            marco.grid_rowconfigure(0, weight=1)
+            marco.grid_columnconfigure(0, weight=1)
+            c = tk.Canvas(marco, highlightthickness=0, bd=0, bg="#374151" if oscuro else "#e2e8f0")
+            c.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=(6, 0))
+            bv = ctk.CTkScrollbar(marco, orientation="vertical")
+            bv.grid(row=0, column=1, sticky="ns", pady=(6, 0))
+            bh = ctk.CTkScrollbar(marco, orientation="horizontal")
+            bh.grid(row=1, column=0, sticky="ew", padx=(6, 0), pady=(0, 4))
+            lienzos.append(c), barras_v.append(bv), barras_h.append(bh)
+
+        def yview(*a):
+            for c in lienzos:
+                c.yview(*a)
+
+        def xview(*a):
+            for c in lienzos:
+                c.xview(*a)
+
+        for c, bv, bh in zip(lienzos, barras_v, barras_h):
+            bv.configure(command=yview)
+            bh.configure(command=xview)
+            c.configure(yscrollcommand=lambda *a: [b.set(*a) for b in barras_v],
+                        xscrollcommand=lambda *a: [b.set(*a) for b in barras_h])
+            c.bind("<MouseWheel>", self._rueda_previa)
+            c.bind("<Shift-MouseWheel>", lambda e: self._rueda_previa(e, horizontal=True))
+            c.bind("<Control-MouseWheel>", self._rueda_previa)
+            c.bind("<Button-4>", self._rueda_previa)
+            c.bind("<Button-5>", self._rueda_previa)
+            c.bind("<Configure>", self._redimensionar_previa)
+        pv["lienzos"], pv["modo"], pv["ancho_dibujado"] = lienzos, "pdf", None
+
+    def _redimensionar_previa(self, _e=None):
+        pv = getattr(self, "previa", None)
+        if not pv or pv["modo"] != "pdf":
+            return
+        if pv.get("tarea_redim"):
+            pv["ventana"].after_cancel(pv["tarea_redim"])
+        pv["tarea_redim"] = pv["ventana"].after(150, self._dibujar_pdf_si_cambia)
+
+    def _dibujar_pdf_si_cambia(self):
+        pv = self.previa
+        pv["tarea_redim"] = None
+        if pv["modo"] == "pdf" and pv["lienzos"][0].winfo_width() != pv.get("ancho_dibujado"):
+            self._dibujar_pdf(conservar_posicion=True)
 
     def _pagina_previa(self, delta):
         pv = getattr(self, "previa", None)
         if not pv or "actual" not in pv or pv.get("n_paginas", 1) <= 1:
             return
-        pv["pagina"] = max(0, min(pv["n_paginas"] - 1, pv["pagina"] + delta))
-        self._dibujar_pdf()
+        nueva = max(0, min(pv["n_paginas"] - 1, pv["pagina"] + delta))
+        if nueva != pv["pagina"]:
+            pv["pagina"] = nueva
+            self._dibujar_pdf()
 
-    def _dibujar_pdf(self):
+    def _dibujar_pdf(self, conservar_posicion=False):
         import fitz
-        from PIL import Image
+        from PIL import Image, ImageTk
         pv = self.previa
         pv["lbl_pag"].configure(text=f"Página {pv['pagina'] + 1} de {pv['n_paginas']}")
-        pv["imgs"] = []
         pv["ventana"].update_idletasks()
-        alto = max(400, pv["izq"].winfo_height() - 24)
-        ancho = max(400, pv["izq"].winfo_width() - 24)
-        for lado, ruta in (("izq", pv["actual"][0]), ("der", pv["actual"][1])):
-            for w in pv[lado].winfo_children():
-                w.destroy()
+        lienzos = pv["lienzos"]
+        pos = lienzos[0].yview()[0] if conservar_posicion else 0.0
+        ancho = max(200, lienzos[0].winfo_width())
+        pv["ancho_dibujado"] = ancho
+        imgs = []
+        for c, ruta in zip(lienzos, pv["actual"]):
+            c.delete("all")
             try:
                 with fitz.open(ruta) as d:
                     if pv["pagina"] >= len(d):
                         continue
                     p = d[pv["pagina"]]
-                    escala = min(alto / p.rect.height, ancho / p.rect.width)
-                    pix = p.get_pixmap(matrix=fitz.Matrix(escala * 1.5, escala * 1.5))
+                    # 100 % = la página ocupa todo el ancho del panel (en píxeles reales: nítido en pantallas 4K).
+                    escala = (ancho - 16) / p.rect.width * pv["zoom"]
+                    escala = min(escala, 8000 / max(p.rect.width, p.rect.height))
+                    pix = p.get_pixmap(matrix=fitz.Matrix(escala, escala), alpha=False)
                     img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-                ci = ctk.CTkImage(img, size=(int(pix.width / 1.5), int(pix.height / 1.5)))
-                pv["imgs"].append(ci)
-                ctk.CTkLabel(pv[lado], image=ci, text="").pack(expand=True, pady=8)
+                foto = ImageTk.PhotoImage(img, master=c)
+                imgs.append(foto)
+                x = max(8, (ancho - pix.width) // 2)
+                c.create_image(x, 8, image=foto, anchor="nw")
+                c.configure(scrollregion=(0, 0, max(ancho, pix.width + 16), pix.height + 16))
             except Exception as e:
-                ctk.CTkLabel(pv[lado], text=f"No se puede mostrar: {e}", font=fuente(12)).pack(expand=True)
+                c.create_text(ancho // 2, 40, text=f"No se puede mostrar: {e}", width=ancho - 20)
+        pv["imgs"] = imgs
+        for c in lienzos:
+            c.yview_moveto(pos)
+            if not conservar_posicion:
+                c.xview_moveto(0)
 
     def _dibujar_texto(self):
         pv = self.previa
+        pv["modo"], pv["lienzos"] = "texto", []
         original, anon = pv["actual"]
         try:
             t_orig, t_anon = extraer_texto(original), extraer_texto(anon)
@@ -655,23 +787,30 @@ class App:
         for lado, texto in (("izq", t_orig), ("der", t_anon)):
             for w in pv[lado].winfo_children():
                 w.destroy()
-            caja = ctk.CTkTextbox(pv[lado], font=fuente(12), wrap="word", fg_color="transparent")
+            caja = ctk.CTkTextbox(pv[lado], font=fuente(max(8, round(14 * pv["zoom"]))), wrap="word", fg_color="transparent")
             caja.pack(fill="both", expand=True, padx=6, pady=6)
             caja.insert("1.0", texto[:200000])
             cajas[lado] = caja
+        pv["cajas"] = cajas
         cajas["izq"].tag_config("dato", background="#fecaca", foreground="#7f1d1d")
         cajas["der"].tag_config("dato", background="#bbf7d0", foreground="#14532d")
+
+        def marcar(caja, texto, valores):
+            bajo = texto[:200000].lower()
+            for val in sorted(valores, key=len, reverse=True)[:400]:
+                if len(val) < 2:
+                    continue
+                ini = bajo.find(val.lower())
+                while ini >= 0:
+                    caja.tag_add("dato", f"1.0+{ini}c", f"1.0+{ini + len(val)}c")
+                    ini = bajo.find(val.lower(), ini + len(val))
+
         for m in re.finditer(r"\[[A-Z_]+_\d+\]|█{3,}", t_anon[:200000]):
             cajas["der"].tag_add("dato", f"1.0+{m.start()}c", f"1.0+{m.end()}c")
-        valores = sorted({o for e, o in self.an.originales.items() if self.an.tipo_de.get(e) != "IMAGEN"}, key=len, reverse=True)[:400]
-        bajo = t_orig[:200000].lower()
-        for val in valores:
-            if len(val) < 2:
-                continue
-            ini = bajo.find(val.lower())
-            while ini >= 0:
-                cajas["izq"].tag_add("dato", f"1.0+{ini}c", f"1.0+{ini + len(val)}c")
-                ini = bajo.find(val.lower(), ini + len(val))
+        sin_imagen = [e for e in self.an.originales if self.an.tipo_de.get(e) != "IMAGEN"]
+        marcar(cajas["izq"], t_orig, {self.an.originales[e] for e in sin_imagen})
+        if self.an.modo == "seudonimo":
+            marcar(cajas["der"], t_anon, {self.an.sustitucion(e) for e in sin_imagen})
         for c in cajas.values():
             c.configure(state="disabled")
 
