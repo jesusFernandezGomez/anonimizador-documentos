@@ -37,7 +37,9 @@ La tabla que permite restaurar los datos se guarda solo en tu equipo
 
 ## 5. Privacidad
 El programa funciona de forma local. **No envía documentos ni datos a Internet** y no recoge
-estadísticas de uso.
+estadísticas de uso. La única conexión es la comprobación opcional de versiones nuevas, que
+el usuario puede activar o desactivar: solo lee la página pública de versiones del proyecto en
+GitHub, que únicamente ve la dirección IP y la versión del programa.
 
 ## 6. Limitación de responsabilidad
 En la medida en que lo permita la ley, los autores y colaboradores no responden de ningún daño,
@@ -54,3 +56,5 @@ Free and open source software under AGPL-3.0-or-later, provided **"as is", witho
 Detection is automatic and **may miss personal data**, so always review the output before sharing it.
 This is not legal advice and does not guarantee GDPR compliance. Reversible labels are
 pseudonymisation, not anonymisation. You are responsible for how you use the program and the documents.
+Documents are processed locally and never sent anywhere. The only network connection is an optional,
+user-controlled check for new versions that reads the public GitHub releases page.

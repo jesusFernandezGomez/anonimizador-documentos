@@ -32,8 +32,22 @@ miembros usan autenticación en dos pasos (2FA) en GitHub y en SignPath.
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 *Este programa no transmite ninguna información a otros sistemas en red, salvo que lo pida expresamente el
-usuario o la persona que lo instala o lo usa.* Todo el proceso se hace en el equipo: el programa no se conecta a
-Internet, no envía documentos ni datos y no recoge estadísticas de uso. Solo el script opcional
+usuario o la persona que lo instala o lo usa.* Todo el proceso de los documentos se hace en el equipo: el programa
+no envía documentos, textos ni datos personales y no recoge estadísticas de uso.
+
+**Update check / Comprobación de versiones nuevas.** The only network connection is an optional check for new
+stable versions. The user turns it on or off on first start (and later in «Acerca de»). When on, at start-up the
+program reads the public GitHub page of the latest release (`api.github.com/repos/jesusFernandezGomez/anonimizador-documentos/releases/latest`).
+It sends no documents, text or personal data; GitHub only sees the IP address and the program name and version.
+It can be disabled for a whole computer with the environment variable `ANONIMIZADOR_SIN_ACTUALIZACIONES=1`.
+
+*La única conexión es la comprobación opcional de versiones nuevas. El usuario la activa o desactiva al primer
+arranque (y después en «Acerca de»). Si está activada, al arrancar el programa lee la página pública de la última
+versión en GitHub. No envía documentos, textos ni datos personales; GitHub solo ve la dirección IP y el nombre y la
+versión del programa. Se puede desactivar en todo un equipo con la variable de entorno
+`ANONIMIZADOR_SIN_ACTUALIZACIONES=1`.*
+
+Solo el script opcional
 `CREAR_INSTALADOR.bat`, para compilar el programa a mano, descarga componentes de Python, de PyPI y de GitHub.
 
 Más información en el [aviso legal](AVISO_LEGAL.md).

@@ -6,11 +6,11 @@
 
 [Download](../../releases/latest) · [Legal notice](AVISO_LEGAL.md#english-summary) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
 
-A Windows desktop app that anonymizes documents **locally, with no Internet connection**, so you can upload them to an AI tool without personal data. Afterwards it restores the real data in the AI's answer.
+A Windows desktop app that anonymizes documents **locally: your documents never leave your PC**, so you can upload them to an AI tool without personal data. Afterwards it restores the real data in the AI's answer.
 
 The user interface is in Spanish. Detection works for Spanish, Catalan, Galician, Basque and English text.
 
-**Stable version:** 4.3.1
+**Stable version:** 4.4.0
 
 ![Reviewing the detected data](docs/capturas/2_revisar.png)
 
@@ -44,6 +44,7 @@ Pseudonyms are consistent (the same person always gets the same made-up name) an
 - **Hidden data cleanup:** tracked changes, comments, hidden text, hidden sheets and rows, annotations, forms, attachments and metadata.
 - **Final check:** warns you on save if anything that looks like personal data is left.
 - **Report:** creates a PDF anonymization report (GDPR).
+- **New-version notice** (optional): on start-up it tells you when a new stable version is available.
 - **Restore:** the mapping table is stored on your PC, outside the documents folder, and is used to restore labels or pseudonyms in the AI's answer.
 
 ## Install
@@ -63,7 +64,7 @@ python Anonimizador.pyw --autotest # full self-test
 ```
 
 ## Privacy
-Everything runs on your computer. The program does not connect to the Internet, does not send documents or data, and does not collect usage statistics.
+Everything runs on your computer. The program does not send documents, text or personal data, and does not collect usage statistics. The only connection is the **new-version notice**, which you choose to turn on or off on first start (and can change in «Acerca de»): it only reads the public GitHub releases page, which sees just your IP address and the program version. Without Internet, nothing happens.
 
 ## Important notice
 This is a **helper tool with no warranty**. Detection is automatic and **may miss personal data**, so always review the result before sharing it. It is not legal advice and does not guarantee GDPR compliance: the Labels and Pseudonyms modes are pseudonymisation, not anonymisation. Read the [legal notice and terms of use](AVISO_LEGAL.md).

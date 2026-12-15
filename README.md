@@ -6,9 +6,9 @@
 
 [Descargar](../../releases/latest) · [Aviso legal](AVISO_LEGAL.md) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
 
-Aplicación de escritorio para Windows que anonimiza documentos **en local, sin Internet**, para poder subirlos a una IA sin datos personales. Después permite restaurar los datos reales en la respuesta de la IA.
+Aplicación de escritorio para Windows que anonimiza documentos **en local: tus documentos nunca salen de tu PC**, para poder subirlos a una IA sin datos personales. Después permite restaurar los datos reales en la respuesta de la IA.
 
-**Versión estable:** 4.3.1
+**Versión estable:** 4.4.0
 
 ![Revisión de los datos detectados](docs/capturas/2_revisar.png)
 
@@ -42,6 +42,7 @@ Los seudónimos son coherentes (la misma persona siempre recibe el mismo nombre 
 - **Limpieza de datos ocultos:** control de cambios, comentarios, texto oculto, hojas y filas ocultas, anotaciones, formularios, adjuntos y metadatos.
 - **Comprobación final:** al guardar, avisa si queda algo con pinta de dato personal.
 - **Informe:** genera un informe de anonimización en PDF (RGPD).
+- **Aviso de versiones nuevas** (opcional): al arrancar te avisa si hay una versión estable nueva para descargarla.
 - **Restauración:** la tabla de correspondencias se guarda en tu PC, fuera de la carpeta de documentos, y sirve para restaurar las etiquetas o seudónimos de la respuesta de la IA.
 
 ## Instalar
@@ -55,7 +56,7 @@ Cada archivo tiene su `.sha256` para comprobar que la descarga está íntegra. C
 El instalador y el zip los crea GitHub automáticamente al publicar cada versión; el flujo está en `.github/workflows/instalador.yml`.
 
 ## Crear el instalador a mano
-Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.3.1.exe`. Más detalles en `LEEME.txt`.
+Doble clic en `CREAR_INSTALADOR.bat`. Instala Python 3.12 e Inno Setup si faltan, pasa las pruebas y genera `dist\Anonimizador_Setup_4.4.0.exe`. Más detalles en `LEEME.txt`.
 
 ## Desarrollo
 ```
@@ -66,7 +67,7 @@ python Anonimizador.pyw --autotest # autoprueba completa
 ```
 
 ## Privacidad
-Todo el proceso se hace en tu equipo. El programa no se conecta a Internet, no envía documentos ni datos y no recoge estadísticas de uso. Más detalles en la [política de privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad).
+Todo el proceso se hace en tu equipo. El programa no envía documentos, textos ni datos personales y no recoge estadísticas de uso. La única conexión es el **aviso de versiones nuevas**, que eliges activar o no al primer arranque (y puedes cambiar en «Acerca de»): solo lee la página pública de versiones de GitHub, que únicamente ve tu dirección IP y la versión del programa. Si no hay Internet, no pasa nada. Más detalles en la [política de privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad).
 
 ## Aviso importante
 Es una **herramienta de ayuda y no ofrece ninguna garantía**. La detección es automática y **puede dejar datos personales sin ocultar**, así que revisa siempre el resultado antes de compartirlo. No es asesoramiento jurídico ni garantiza el cumplimiento del RGPD: los modos «Etiquetas» y «Seudónimos» son una seudonimización, no una anonimización. Lee el [aviso legal y las condiciones de uso](AVISO_LEGAL.md).

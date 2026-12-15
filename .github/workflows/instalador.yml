@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Etiqueta de la versión (p. ej. v4.3.1), o «prueba» para compilar sin publicar"
+        description: "Etiqueta de la versión (p. ej. v4.4.0), o «prueba» para compilar sin publicar"
         required: true
 
 permissions:

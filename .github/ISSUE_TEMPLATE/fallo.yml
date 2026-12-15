@@ -12,7 +12,7 @@ body:
     attributes:
       label: Versión
       description: Está en «Acerca de».
-      placeholder: "4.3.1"
+      placeholder: "4.4.0"
     validations:
       required: true
   - type: dropdown

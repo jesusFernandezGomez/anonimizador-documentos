@@ -92,7 +92,7 @@ def generar_informe(ruta_pdf: Path, an, originales: list, salidas: list, avisos:
 
     cuerpo = f"""
 <h1>Informe de anonimización</h1>
-<p class="sub">Generado el {ahora:%d/%m/%Y a las %H:%M:%S} · Anonimizador de documentos v{__version__} · Proceso 100 % local, sin conexión a Internet</p>
+<p class="sub">Generado el {ahora:%d/%m/%Y a las %H:%M:%S} · Anonimizador de documentos v{__version__} · Proceso 100 % local: el documento no ha salido del equipo</p>
 
 <h2>Resumen</h2>
 <p><b>{len(salidas)}</b> documento(s) procesados · <b>{len(usados)}</b> datos distintos ocultados ·

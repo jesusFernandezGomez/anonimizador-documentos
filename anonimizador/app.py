@@ -22,6 +22,7 @@ import customtkinter as ctk
 
 from . import __version__
 from .detectores import CATEGORIAS, PERFILES, SECTOR, Anonimizador, DetectorNombresIA, Restaurador, restaurar_texto
+from . import actualizaciones
 from .comprobacion import comprobar, resumen as resumen_comprobacion
 from .informe import generar_informe
 from .procesadores import FORMATOS, anonimizar_archivo, extraer_texto
@@ -202,6 +203,7 @@ class App:
         threading.Thread(target=lambda: self.cola.put(("ia", DetectorNombresIA())), daemon=True).start()
         if not self.cfg.get("bienvenida_vista"):
             self.root.after(600, self.bienvenida)
+        self.root.after(3000, self._arranque_actualizaciones)
 
     # ================================================================ estructura
     def _cabecera(self):
@@ -216,7 +218,7 @@ class App:
         textos = ctk.CTkFrame(cab, fg_color="transparent")
         textos.pack(side="left")
         ctk.CTkLabel(textos, text="Anonimizador de documentos", font=fuente(22, "bold")).pack(anchor="w")
-        ctk.CTkLabel(textos, text="Prepara PDF, Word y Excel para subirlos a la IA sin datos personales  ·  100 % local, sin Internet",
+        ctk.CTkLabel(textos, text="Prepara PDF, Word y Excel para subirlos a la IA sin datos personales  ·  100 % local: tus documentos no salen del PC",
                      font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w")
         boton_secundario(cab, text="Acerca de", width=90, command=self.acerca_de).pack(side="right")
         boton_secundario(cab, text="?  Ayuda", width=80, command=self.bienvenida).pack(side="right", padx=(8, 0))
@@ -882,7 +884,7 @@ class App:
         self.root.update_idletasks()
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - 560) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - 470) // 3)
-        v.geometry(f"560x520+{x}+{y}")
+        v.geometry(f"560x560+{x}+{y}")
         v.resizable(False, False)
         v.transient(self.root)
         v.after(50, v.grab_set)
@@ -911,11 +913,20 @@ class App:
         ctk.CTkLabel(v, text="Es una ayuda, no una garantía: revisa siempre el resultado antes de compartirlo. "
                              "Software libre (AGPL-3.0), sin garantía. Más en «Acerca de».",
                      font=fuente(11), text_color=TEXTO_SUAVE, wraplength=500, justify="center").pack(pady=(8, 0))
+        var_act = tk.BooleanVar(value=self.cfg.get("buscar_actualizaciones", True) is not False)
+        if not actualizaciones.desactivada_por_entorno():
+            ctk.CTkCheckBox(v, text="Avisarme al arrancar si hay una versión nueva (solo consulta GitHub; no envía datos)",
+                            variable=var_act, font=fuente(11)).pack(pady=(10, 0))
 
         def cerrar():
+            primera = not self.cfg.get("bienvenida_vista")
             self.cfg["bienvenida_vista"] = True
+            if not actualizaciones.desactivada_por_entorno():
+                self.cfg["buscar_actualizaciones"] = var_act.get()
             guardar_config(self.cfg)
             v.destroy()
+            if primera and self.cfg.get("buscar_actualizaciones"):
+                self._buscar_actualizaciones()
         ctk.CTkButton(v, text="Empezar", height=40, width=160, font=fuente(14, "bold"), command=cerrar).pack(pady=16)
         v.protocol("WM_DELETE_WINDOW", cerrar)
 
@@ -1139,6 +1150,8 @@ class App:
                     self._mostrar_previa(*dato)
                 elif tipo == "guardar":
                     self._fin_guardar(*dato)
+                elif tipo == "actualizacion":
+                    self._resultado_actualizacion(*dato)
         except queue.Empty:
             pass
         self.root.after(120, self._revisar_cola)
@@ -1455,19 +1468,109 @@ class App:
         self._estilo_tabla()
 
     def acerca_de(self):
-        messagebox.showinfo(f"Acerca de {APP}", (
-            f"Anonimizador de documentos  ·  versión {__version__}{'  (portable)' if PORTABLE else ''}\n\n"
+        v = ctk.CTkToplevel(self.root)
+        v.title(f"Acerca de {APP}")
+        self.root.update_idletasks()
+        v.geometry(f"620x600+{self.root.winfo_rootx() + 80}+{self.root.winfo_rooty() + 40}")
+        v.transient(self.root)
+        v.after(50, v.grab_set)
+        ctk.CTkLabel(v, text=f"Anonimizador de documentos  ·  versión {__version__}{'  (portable)' if PORTABLE else ''}",
+                     font=fuente(16, "bold")).pack(anchor="w", padx=22, pady=(18, 8))
+        texto = (
             "Elimina datos personales de PDF (también escaneados), Word, Excel, PowerPoint, OpenDocument, correos, "
             "CSV y TXT antes de subirlos a herramientas de IA.\n\n"
-            "Privacidad: todo el proceso se hace en este equipo. El programa no se conecta a Internet "
-            "ni envía ningún dato.\n\n"
+            "Privacidad: todos los documentos se procesan en este equipo y nunca se envían a ningún sitio. "
+            "La única conexión es la comprobación de versiones nuevas, si está activada: lee la página pública de "
+            "versiones de GitHub y no envía documentos, textos ni datos personales.\n\n"
             "Aviso: es una herramienta de ayuda. La detección automática puede dejar datos sin ocultar; "
             "revisa siempre el resultado antes de compartirlo. No es asesoramiento jurídico y no garantiza el "
             "cumplimiento del RGPD.\n\n"
             "Software libre bajo licencia GNU AGPL-3.0 o posterior, SIN NINGUNA GARANTÍA. "
             "Puedes redistribuirlo y modificarlo según esa licencia.\n"
             f"Código fuente: {REPO}\n\n"
-            f"Configuración y registro de errores en:\n{DATOS}"))
+            f"Configuración y registro de errores en:\n{DATOS}")
+        caja = ctk.CTkTextbox(v, font=fuente(12), wrap="word", height=330, fg_color="transparent")
+        caja.pack(fill="both", expand=True, padx=16)
+        caja.insert("1.0", texto)
+        caja.configure(state="disabled")
+        fila = ctk.CTkFrame(v, fg_color="transparent")
+        fila.pack(fill="x", padx=22, pady=(8, 4))
+        if actualizaciones.desactivada_por_entorno():
+            ctk.CTkLabel(fila, text="La comprobación de versiones nuevas está desactivada en este equipo.",
+                         font=fuente(12), text_color=TEXTO_SUAVE).pack(anchor="w")
+        else:
+            var = tk.BooleanVar(value=bool(self.cfg.get("buscar_actualizaciones")))
+
+            def cambiar():
+                self.cfg["buscar_actualizaciones"] = var.get()
+                guardar_config(self.cfg)
+            ctk.CTkSwitch(fila, text="Buscar versiones nuevas al arrancar", variable=var, command=cambiar,
+                          font=fuente(12)).pack(side="left")
+            boton_secundario(fila, text="Buscar ahora", width=120,
+                             command=lambda: self._buscar_actualizaciones(manual=True)).pack(side="right")
+        ctk.CTkButton(v, text="Cerrar", width=120, command=v.destroy).pack(pady=(8, 16))
+
+    # ================================================================ actualizaciones
+    def _arranque_actualizaciones(self):
+        """Al arrancar: si el usuario lo tiene activado, comprueba en segundo plano si hay versión nueva.
+        A quien ya usaba el programa (sin preferencia guardada) se le pregunta una sola vez."""
+        if actualizaciones.desactivada_por_entorno() or not self.cfg.get("bienvenida_vista"):
+            return   # la bienvenida pregunta y lanza la comprobación al cerrarla
+        pref = self.cfg.get("buscar_actualizaciones")
+        if pref is None:
+            pref = messagebox.askyesno(APP, "¿Quieres que el programa te avise al arrancar cuando haya una versión nueva?\n\n"
+                                            "Solo consulta la página pública de versiones en GitHub. No envía documentos, "
+                                            "textos ni datos personales. Puedes cambiarlo en «Acerca de».")
+            self.cfg["buscar_actualizaciones"] = bool(pref)
+            guardar_config(self.cfg)
+        if pref:
+            self._buscar_actualizaciones()
+
+    def _buscar_actualizaciones(self, manual=False):
+        omitir = None if manual else self.cfg.get("omitir_version")
+
+        def trabajo():
+            info = actualizaciones.ultima_version()
+            nueva = info if info and actualizaciones.es_mas_nueva(info["version"]) and info["version"] != omitir else None
+            self.cola.put(("actualizacion", (nueva, manual, info is not None)))
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _resultado_actualizacion(self, info, manual, conectado):
+        if not info:
+            if manual:
+                messagebox.showinfo(APP, f"Tienes la última versión ({__version__})." if conectado else
+                                    "No se ha podido comprobar. Revisa la conexión a Internet e inténtalo más tarde.")
+            return
+        v = ctk.CTkToplevel(self.root)
+        v.title("Versión nueva disponible")
+        self.root.update_idletasks()
+        v.geometry(f"540x210+{self.root.winfo_rootx() + 120}+{self.root.winfo_rooty() + 80}")
+        v.resizable(False, False)
+        v.transient(self.root)
+        v.after(50, v.lift)
+        ctk.CTkLabel(v, text=f"Hay una versión nueva: {info['version']}", font=fuente(18, "bold")).pack(pady=(22, 4))
+        ctk.CTkLabel(v, text=f"Tienes la {__version__}. Descárgala desde la página oficial del proyecto en GitHub"
+                             + (" (archivo «Portable» .zip)." if PORTABLE else " (archivo «Setup» .exe)."),
+                     font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20)
+        ctk.CTkLabel(v, text="Para conservar ajustes y claves, copia la carpeta «datos» a la versión nueva." if PORTABLE
+                     else "Instálala encima: tus ajustes y claves se conservan.",
+                     font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20, pady=(6, 0))
+        fila = ctk.CTkFrame(v, fg_color="transparent")
+        fila.pack(pady=20)
+
+        def descargar():
+            import webbrowser
+            webbrowser.open(info["url"])
+            v.destroy()
+
+        def omitir():
+            self.cfg["omitir_version"] = info["version"]
+            guardar_config(self.cfg)
+            v.destroy()
+        ctk.CTkButton(fila, text="Descargar", width=130, height=38, font=fuente(13, "bold"), command=descargar
+                      ).pack(side="left", padx=6)
+        boton_secundario(fila, text="Más tarde", width=110, height=38, command=v.destroy).pack(side="left", padx=6)
+        boton_secundario(fila, text="Omitir esta versión", width=150, height=38, command=omitir).pack(side="left", padx=6)
 
     def _limpiar_temporal(self):
         if self.temporal and self.temporal.exists():
