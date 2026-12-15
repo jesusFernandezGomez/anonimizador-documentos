@@ -1,0 +1,16 @@
+name: Proponer una mejora
+description: Una idea para el programa (nuevo tipo de dato, formato, idioma...)
+labels: ["mejora"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Qué te gustaría
+      description: Describe la mejora y para qué la usarías.
+    validations:
+      required: true
+  - type: textarea
+    id: ejemplo
+    attributes:
+      label: Ejemplo (opcional)
+      description: Con datos inventados, nunca reales.

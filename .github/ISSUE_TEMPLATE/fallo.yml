@@ -1,0 +1,50 @@
+name: Avisar de un fallo
+description: Algo no funciona o un dato personal no se ha ocultado
+labels: ["fallo"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. **No adjuntes documentos reales ni datos personales.**
+        Si hace falta un ejemplo, inventa los datos (p. ej. «Juan Pérez», DNI 12345678Z).
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: Está en «Acerca de».
+      placeholder: "4.2.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo de documento
+      multiple: true
+      options: [PDF, PDF escaneado, Word, Excel, PowerPoint, LibreOffice, Correo (.eml/.msg), Texto o CSV, Texto rápido, Otro]
+  - type: textarea
+    id: que_pasa
+    attributes:
+      label: Qué ha pasado
+      description: Qué esperabas y qué ha ocurrido. Si un dato no se ocultó, di qué tipo era (nombre, DNI, teléfono...) y cómo estaba escrito, con datos inventados.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. Abro un Word con...
+        2. Pulso «Analizar»...
+  - type: textarea
+    id: registro
+    attributes:
+      label: Registro de errores (opcional)
+      description: El archivo %APPDATA%\Anonimizador\anonimizador.log. Revísalo antes de pegarlo por si contiene nombres de archivo con datos.
+      render: text
+  - type: checkboxes
+    id: sin_datos
+    attributes:
+      label: Comprobación
+      options:
+        - label: He comprobado que este aviso no contiene datos personales reales.
+          required: true

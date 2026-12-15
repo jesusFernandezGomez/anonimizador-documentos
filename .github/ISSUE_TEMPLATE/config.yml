@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Aviso legal y condiciones de uso
+    url: https://github.com/jesusFernandezGomez/anonimizador-documentos/blob/main/AVISO_LEGAL.md
+    about: Antes de usar el programa con documentos importantes.
