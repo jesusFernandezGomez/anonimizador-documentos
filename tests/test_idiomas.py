@@ -36,6 +36,9 @@ def tipos(texto):
     ("London NW1 6XE", ("CP", "NW1 6XE")),
     ("Call (555) 123-4567", ("TELEFONO", "(555) 123-4567")),
     ("Passport no. 123456789", ("PASAPORTE", "123456789")),
+    ("passport number 533401287", ("PASAPORTE", "533401287")),
+    ("Passport number: AB1234567", ("PASAPORTE", "AB1234567")),
+    ("Pasaporte número PAA123456", ("PASAPORTE", "PAA123456")),
 ])
 def test_detecta_idiomas(texto, esperado):
     assert esperado in tipos(texto)
@@ -60,3 +63,22 @@ def test_idioma(texto, idioma):
 ])
 def test_sin_falsos_positivos_idiomas(texto):
     assert {t for t, _ in tipos(texto)} <= {"CP"} and not any(t == "PERSONA" for t, _ in tipos(texto))
+
+
+@pytest.mark.parametrize("texto", ["The passport number must be valid.", "Bring your passport, please."])
+def test_pasaporte_necesita_cifras(texto):
+    """«passport number» marcaba la palabra «number» como número de pasaporte."""
+    assert not any(t == "PASAPORTE" for t, _ in tipos(texto))
+
+
+def test_cargos_ingleses_no_son_nombres():
+    """La IA de nombres marcaba «Tenant» o «Landlord» al principio de línea como si fueran personas."""
+    from anonimizador.detectores import crear_detector_nombres
+    ia = crear_detector_nombres()
+    if not ia.disponible:
+        pytest.skip("IA de nombres no instalada")
+    texto = ("Landlord: Ms Emily Carter, residing at 14 Willow Road.\n"
+             "Tenant: Mr Daniel Hughes, born on 14/05/1988.\n\nLandlord\nTenant")
+    personas = {h.texto for h in Anonimizador({"PERSONA"}, ia=ia).hallazgos(texto) if h.tipo == "PERSONA"}
+    assert "Emily Carter" in personas and "Daniel Hughes" in personas
+    assert not personas & {"Tenant", "Landlord"}

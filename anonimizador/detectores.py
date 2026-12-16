@@ -173,7 +173,10 @@ PATRONES_CONTEXTO = [
     # (tipo, patrón con un grupo 1 que es el dato)
     ("FECHA_NAC", re.compile(r"(?:nacimiento|nacid[oa]s?|f\.?\s*nac\.?|natalicio|naixement|nascut|nascuda|nacemento|nad[oa]|"
                              r"jaiotze\w*|jaio|date\s+of\s+birth|d\.?o\.?b\.?|born|birth\s*date)\b[^\n\d]{0,25}?(" + _FECHA + r")", re.IGNORECASE)),
-    ("PASAPORTE", re.compile(r"(?:pasaporte|passaport|pasaportea|passport)\b[^\n\w]{0,5}(?:n[º°o.]*\s*)?(?:es\s*)?([A-Z]{2,3}\d{6}[A-Z]?|[A-Z0-9]{6,9})\b", re.IGNORECASE)),
+    # El número de pasaporte lleva al menos una cifra: sin eso, «passport number» marcaba la palabra «number».
+    ("PASAPORTE", re.compile(r"(?:pasaporte|passaport|pasaportea|passport)\b[^\n\w]{0,5}"
+                             r"(?:(?:number|n[uú]mero|num\.?|zenbakia|no\.|n[º°o.]*)\s*[:#]?\s*)?(?:es\s*)?"
+                             r"((?=[A-Z]*\d)(?:[A-Z]{2,3}\d{6}[A-Z]?|[A-Z0-9]{6,9}))\b", re.IGNORECASE)),
     # --- sanitario
     ("NHC", re.compile(r"(?:\bN\.?\s?H\.?\s?C\.?|\bn[º°o.]*\s*(?:de\s+)?historia(?:\s+cl[ií]nica)?|\bhistoria\s+cl[ií]nica(?:\s+n[º°o.]*)?|"
                        r"\bH\.\s?C\.|\bepisodio|\bn[º°o.]*\s*(?:de\s+)?ingreso|\bingreso)\s*(?:n[º°o.]*|número)?\s*[:#]?\s*([A-Z]{0,3}-?\d{4,12})\b", re.IGNORECASE)),
@@ -427,7 +430,9 @@ planner enterprise premium business professional basic plan suite cloud office a
 cliente clientes universidad contrato campus numero total subtotal precio fecha iva factura presupuesto referencia
 denominacion cantidad email correo telefono direccion edificio poblacion apellido apellidos nombre firma importe
 concepto unidad unidades descripcion producto servicio servicios oferta pedido codigo ref tipo modelo version
-hola estimado estimada estimados querido querida apreciado apreciada atentamente saludos dear hi hello""".split())
+hola estimado estimada estimados querido querida apreciado apreciada atentamente saludos dear hi hello
+landlord landlords landlady tenant tenants lessor lessee buyer seller vendor purchaser employer employee contractor
+customer client patient claimant defendant plaintiff witness guarantor party parties signed signature""".split())
 
 
 def _recortar_persona(h):
