@@ -1,18 +1,35 @@
-# Document Anonymizer
+<p align="center"><img src="icono.png" width="88" alt=""></p>
 
-[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+<h1 align="center">Document Anonymizer</h1>
 
-[Español](README.md) · **English**
+<p align="center"><strong>Anonymize documents on your PC before you upload them to an AI, offline.</strong></p>
 
-[Download](../../releases/latest) · [Legal notice](AVISO_LEGAL.md#english-summary) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-free-16a34a?style=for-the-badge" alt="Download for Windows"></a>
+</p>
 
-A Windows desktop app that anonymizes documents **locally: your documents never leave your PC**, so you can upload them to an AI tool without personal data. Afterwards it restores the real data in the AI's answer.
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/jesusFernandezGomez/anonimizador-documentos?label=version&color=2563eb" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/works-offline-16a34a" alt="Works offline">
+  <a href="docs/PRECISION.md"><img src="https://img.shields.io/badge/precision-98.9%20%25-16a34a" alt="Precision 98.9 %"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL v3"></a>
+</p>
+
+<p align="center"><a href="README.md">Español</a> · <b>English</b></p>
+
+<p align="center"><img src="docs/capturas/demo_en.gif" width="880" alt="Demo: a PDF lease agreement is added, the app finds names, phone numbers, emails, IBAN and addresses, shows a before/after preview and saves the anonymized copy"></p>
+<p align="center"><sub>Demo with a lease agreement full of made-up data.</sub></p>
+
+A free, open-source Windows desktop app. It removes names, ID numbers, phone numbers, emails, bank accounts and addresses from your PDF, Word and Excel files so you can use them with ChatGPT, Claude, Gemini or Copilot without handing over personal data. Afterwards it puts the real data back into the AI's answer.
+
+- **Offline:** everything runs on your computer. Your documents never leave your PC and no account is needed.
+- **You decide:** before saving you see the list of what will be hidden and a before/after preview.
+- **Measured in public:** every release is tested on made-up documents: 98.9 % precision and 99.8 % recall. See the [accuracy report](docs/PRECISION.md) (in Spanish).
+- **Reversible:** a mapping table stays on your PC so the real data can be restored in the AI's answer.
 
 The user interface is available in English and Spanish (menu at the top right; the first time it follows the Windows language). Detection works for Spanish, Catalan, Galician, Basque and English text.
 
-**Stable version:** 4.7.1
-
-![Reviewing the detected data](docs/capturas/2_revisar.png)
+[Install](#install) · [Legal notice](AVISO_LEGAL.md#english-summary) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
 
 ## Quick guide
 1. **Choose the documents** («Elige los documentos»). Drag them onto the window or click to browse. Tick the kinds of data to hide, or pick a profile (General, Healthcare, Legal, HR).

@@ -9,6 +9,6 @@ customtkinter>=5.2
 tkinterdnd2>=0.4
 pillow>=10
 onnxruntime>=1.18
-tokenizers>=0.19
+tokenizers>=0.19,<1  # la 1.0 quitó Tokenizer.no_truncation(), que usa ner_onnx.py
 pyinstaller>=6.10
 pytest>=8

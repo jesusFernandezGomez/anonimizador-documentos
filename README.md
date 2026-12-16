@@ -1,16 +1,33 @@
-# Anonimizador de documentos
+<p align="center"><img src="icono.png" width="88" alt=""></p>
 
-[![Licencia: AGPL v3](https://img.shields.io/badge/licencia-AGPL--3.0-blue.svg)](LICENSE)
+<h1 align="center">Anonimizador de documentos</h1>
 
-**Español** · [English](README.en.md)
+<p align="center"><strong>Anonimiza documentos en tu PC antes de subirlos a una IA, sin conexión.</strong></p>
 
-[Descargar](../../releases/latest) · [Aviso legal](AVISO_LEGAL.md) · [Firma y verificación](CODE_SIGNING_POLICY.md) · [Privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%20Descargar%20para%20Windows-gratis-16a34a?style=for-the-badge" alt="Descargar para Windows"></a>
+</p>
 
-Aplicación de escritorio para Windows que anonimiza documentos **en local: tus documentos nunca salen de tu PC**, para poder subirlos a una IA sin datos personales. Después permite restaurar los datos reales en la respuesta de la IA.
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/jesusFernandezGomez/anonimizador-documentos?label=versi%C3%B3n&color=2563eb" alt="Última versión"></a>
+  <img src="https://img.shields.io/badge/funciona-sin%20Internet-16a34a" alt="Funciona sin Internet">
+  <a href="docs/PRECISION.md"><img src="https://img.shields.io/badge/precisi%C3%B3n-98.9%20%25-16a34a" alt="Precisión 98,9 %"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-AGPL--3.0-blue.svg" alt="Licencia: AGPL v3"></a>
+</p>
 
-**Versión estable:** 4.7.1
+<p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
 
-![Revisión de los datos detectados](docs/capturas/2_revisar.png)
+<p align="center"><img src="docs/capturas/demo.gif" width="880" alt="Demostración: se añade un contrato en PDF, el programa detecta nombres, DNI, teléfonos, correos, IBAN y direcciones, muestra el antes y el después y guarda la copia anonimizada"></p>
+<p align="center"><sub>Demostración con un contrato de datos inventados.</sub></p>
+
+Aplicación de escritorio para Windows, gratuita y de código abierto. Quita nombres, DNI, teléfonos, correos, cuentas bancarias y direcciones de tus PDF, Word y Excel para que puedas usarlos con ChatGPT, Claude, Gemini o Copilot sin entregarles datos personales. Después vuelve a poner los datos reales en la respuesta de la IA.
+
+- **Sin conexión:** todo se hace en tu equipo. Tus documentos nunca salen del PC y no hace falta crear ninguna cuenta.
+- **Tú decides:** antes de guardar ves la lista de lo que se va a ocultar y una vista previa del antes y el después.
+- **Medido en público:** en cada versión se mide cuánto acierta con documentos inventados: 98,9 % de precisión y 99,8 % de cobertura. Consulta el [informe de precisión](docs/PRECISION.md).
+- **Reversible:** guarda en tu PC la tabla de correspondencias para recuperar los datos reales en la respuesta de la IA.
+
+[Instalar](#instalar) · [Aviso legal](AVISO_LEGAL.md) · [Firma y verificación](CODE_SIGNING_POLICY.md) · [Privacidad](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
 
 ## Guía rápida
 1. **Elige los documentos.** Arrástralos a la ventana o haz clic para buscarlos. Marca qué tipos de datos quieres ocultar, o elige un perfil (General, Sanitario, Legal, RR. HH.).
