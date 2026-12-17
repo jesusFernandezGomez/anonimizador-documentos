@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jesusFernandezGomez y colaboradores
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Interfaz gráfica del Anonimizador de documentos (Windows, 100 % local)."""
+"""Interfaz gráfica del Anonimizador de documentos (Windows, macOS y Linux, 100 % local)."""
 import copy
 import json
 import re
@@ -24,6 +24,8 @@ from . import __version__
 from .detectores import CATEGORIAS, PERFILES, SECTOR, Anonimizador, Restaurador, crear_detector_nombres, restaurar_texto
 from . import actualizaciones
 from . import i18n
+from . import plataforma
+from .plataforma import MASCARA_ATAJO, MASCARA_SELECCION, TECLA_ATAJO
 from .i18n import _
 from .comprobacion import comprobar, resumen as resumen_comprobacion
 from .informe import generar_informe
@@ -38,13 +40,10 @@ except Exception:  # la app funciona igual sin arrastrar y soltar
 
 APP = "Anonimizador"
 def _carpeta_datos():
-    """Normalmente %APPDATA%\\Anonimizador. En la versión portable (hay un archivo «portable.txt» junto al
+    """Normalmente %APPDATA%\\Anonimizador en Windows, ~/Library/Application Support/Anonimizador en macOS y
+    ~/.local/share/Anonimizador en Linux. En la versión portable (hay un archivo «portable.txt» junto al
     programa) todo se guarda en la subcarpeta «datos», para poder llevarlo en un USB sin dejar rastro en el PC."""
-    if getattr(sys, "frozen", False):
-        junto = Path(sys.executable).resolve().parent
-        if (junto / "portable.txt").exists():
-            return junto / "datos"
-    return Path(os.environ.get("APPDATA", Path.home())) / "Anonimizador"
+    return plataforma.carpeta_portable() or plataforma.carpeta_datos_sistema()
 
 
 DATOS = _carpeta_datos()
@@ -146,7 +145,8 @@ def registrar_error():
 
 
 def guardar_clave(correspondencias, archivos):
-    """Guarda la tabla de correspondencias en %APPDATA%\\Anonimizador\\claves (fuera de la carpeta de los documentos)."""
+    """Guarda la tabla de correspondencias en la subcarpeta «claves» de la carpeta de datos (fuera de la carpeta
+    de los documentos)."""
     try:
         CLAVES.mkdir(parents=True, exist_ok=True)
         ruta = CLAVES / f"clave_{datetime.now():%Y%m%d_%H%M%S_%f}.json"
@@ -169,6 +169,17 @@ def abrir(ruta):
         subprocess.Popen(["xdg-open", ruta])
 
 
+def _maximizar(ventana):
+    """Maximiza una ventana: en Windows y macOS con el estado «zoomed», en Linux con el atributo «-zoomed»."""
+    try:
+        if plataforma.LINUX:
+            ventana.attributes("-zoomed", True)
+        else:
+            ventana.state("zoomed")
+    except tk.TclError:
+        pass
+
+
 def tam_legible(n):
     """Tamaño en bytes a texto legible («1.4 MB»)."""
     for u in ("B", "KB", "MB", "GB"):
@@ -179,8 +190,8 @@ def tam_legible(n):
 
 
 def fuente(tam=13, peso="normal"):
-    """Fuente de la interfaz (Segoe UI) con el tamaño y el grosor pedidos."""
-    return ctk.CTkFont(family="Segoe UI", size=tam, weight=peso)
+    """Fuente de la interfaz (Segoe UI en Windows, la del sistema en macOS y Linux) con el tamaño y el grosor pedidos."""
+    return ctk.CTkFont(family=plataforma.familia_letra(), size=tam, weight=peso)
 
 
 def boton_secundario(master, **kw):
@@ -224,7 +235,11 @@ class App:
         self.root.minsize(960, 680)
         self.root.configure(fg_color=FONDO)
         try:
-            self.root.iconbitmap(str(recurso("icono.ico")))
+            if plataforma.WINDOWS:
+                self.root.iconbitmap(str(recurso("icono.ico")))
+            else:  # macOS y Linux no admiten .ico: se usa el PNG
+                self._icono = tk.PhotoImage(file=str(recurso("icono.png")))
+                self.root.iconphoto(True, self._icono)
         except Exception:
             pass
 
@@ -260,8 +275,8 @@ class App:
         self._pestana_texto()
         self._pestana_restaurar()
         self._barra_estado()
-        self.root.bind_all("<Control-o>", lambda e: self.elegir_archivos())
-        self.root.bind_all("<Control-Return>", lambda e: self._accion_principal())
+        self.root.bind_all(f"<{TECLA_ATAJO}-o>", lambda e: self.elegir_archivos())
+        self.root.bind_all(f"<{TECLA_ATAJO}-Return>", lambda e: self._accion_principal())
         self.mostrar(1)
 
         self.root.protocol("WM_DELETE_WINDOW", self.cerrar)
@@ -531,7 +546,10 @@ class App:
         self.tabla.bind("<space>", self._espacio_tabla)
         self.tabla.bind("<<TreeviewSelect>>", self._mostrar_contexto)
         self.tabla.bind("<Button-3>", self._menu_tabla)
-        self.tabla.bind("<Control-a>", lambda e: (self.tabla.selection_set(self.tabla.get_children()), "break")[1])
+        if plataforma.MAC:  # en macOS el clic derecho es el botón 2, o Control + clic
+            self.tabla.bind("<Button-2>", self._menu_tabla)
+            self.tabla.bind("<Control-Button-1>", self._menu_tabla)
+        self.tabla.bind(f"<{TECLA_ATAJO}-a>", lambda e: (self.tabla.selection_set(self.tabla.get_children()), "break")[1])
         self._estilo_tabla()
         listas = ctk.CTkFrame(t, fg_color="transparent")
         listas.pack(fill="x", padx=16, pady=(0, 6))
@@ -568,8 +586,8 @@ class App:
             pass
         fondo, texto, cab, sel = ("#1f2937", "#e5e7eb", "#374151", "#1e3a8a") if oscuro else ("#ffffff", "#111827", "#f1f5f9", "#dbeafe")
         st.configure("Rev.Treeview", background=fondo, fieldbackground=fondo, foreground=texto, rowheight=30,
-                     font=("Segoe UI", 10), borderwidth=0)
-        st.configure("Rev.Treeview.Heading", background=cab, foreground=texto, font=("Segoe UI", 10, "bold"),
+                     font=(plataforma.familia_letra(), 10), borderwidth=0)
+        st.configure("Rev.Treeview.Heading", background=cab, foreground=texto, font=(plataforma.familia_letra(), 10, "bold"),
                      relief="flat", padding=6)
         st.map("Rev.Treeview", background=[("selected", sel)], foreground=[("selected", texto)])
         self.tabla.tag_configure("par", background="#243040" if oscuro else "#f8fafc")
@@ -626,8 +644,7 @@ class App:
         sw, sh = v.winfo_screenwidth(), v.winfo_screenheight()
         v.geometry(f"{int(sw * 0.94)}x{int(sh * 0.88)}+{int(sw * 0.03)}+{int(sh * 0.03)}")
         v.minsize(800, 520)
-        if sys.platform == "win32":
-            v.after(150, lambda: v.winfo_exists() and v.state("zoomed"))
+        v.after(150, lambda: v.winfo_exists() and _maximizar(v))
         v.after(200, v.lift)
         v.focus_set()
         self.previa = {"ventana": v, "pares": list(pares), "pagina": 0, "imgs": [], "zoom": 1.0, "modo": None}
@@ -671,11 +688,11 @@ class App:
         v.bind("<Right>", lambda e: self._pagina_previa(1))
         v.bind("<Prior>", lambda e: self._pagina_previa(-1))
         v.bind("<Next>", lambda e: self._pagina_previa(1))
-        for tecla in ("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"):
+        for tecla in (f"<{TECLA_ATAJO}-plus>", f"<{TECLA_ATAJO}-equal>", f"<{TECLA_ATAJO}-KP_Add>"):
             v.bind(tecla, lambda e: self._zoom_previa(1))
-        for tecla in ("<Control-minus>", "<Control-KP_Subtract>"):
+        for tecla in (f"<{TECLA_ATAJO}-minus>", f"<{TECLA_ATAJO}-KP_Subtract>"):
             v.bind(tecla, lambda e: self._zoom_previa(-1))
-        v.bind("<Control-0>", lambda e: self._zoom_previa(0))
+        v.bind(f"<{TECLA_ATAJO}-0>", lambda e: self._zoom_previa(0))
         v.bind("<Escape>", lambda e: v.destroy())
         self._cargar_previa(0)
 
@@ -709,7 +726,7 @@ class App:
             pasos = 1
         else:
             pasos = -1 if e.delta > 0 else 1
-        if e.state & 0x0004:  # Ctrl + rueda = zoom
+        if e.state & MASCARA_ATAJO:  # Ctrl (⌘ en macOS) + rueda = zoom
             self._zoom_previa(-pasos)
             return "break"
         for c in pv.get("lienzos", ()):
@@ -804,7 +821,7 @@ class App:
                         xscrollcommand=lambda *a: [b.set(*a) for b in barras_h])
             c.bind("<MouseWheel>", self._rueda_previa)
             c.bind("<Shift-MouseWheel>", lambda e: self._rueda_previa(e, horizontal=True))
-            c.bind("<Control-MouseWheel>", self._rueda_previa)
+            c.bind(f"<{TECLA_ATAJO}-MouseWheel>", self._rueda_previa)
             c.bind("<Button-4>", self._rueda_previa)
             c.bind("<Button-5>", self._rueda_previa)
             c.bind("<Configure>", self._redimensionar_previa)
@@ -987,8 +1004,10 @@ class App:
         ctk.CTkLabel(v, text=_('Todo se hace en tu PC. Ningún documento sale de tu equipo.'), font=fuente(12),
                      text_color=TEXTO_SUAVE).pack(pady=(0, 14))
         pasos = [
-            ("1", _("Arrastra tus documentos"), _("PDF, Word, Excel, CSV o TXT. También carpetas enteras, o usa clic derecho "
-                                                 "> Enviar a > Anonimizador en el Explorador.")),
+            ("1", _("Arrastra tus documentos"),
+             _("PDF, Word, Excel, CSV o TXT. También carpetas enteras, o usa clic derecho "
+               "> Enviar a > Anonimizador en el Explorador.") if plataforma.WINDOWS else
+             _("PDF, Word, Excel, CSV o TXT. También carpetas enteras.")),
             ("2", _("Revisa lo detectado"), _("Verás cada nombre, DNI, teléfono… y dónde aparece. Desmarca lo que no "
                                             "quieras ocultar o añade lo que falte.")),
             ("3", _("Guarda y súbelo a la IA"), _("Sube los archivos «_anonimizado» o pulsa «Copiar texto para la IA» y pégalo en el chat.")),
@@ -1355,7 +1374,7 @@ class App:
         """Un clic en una fila la marca o desmarca (salvo con Ctrl o Mayús, que seleccionan)."""
         if self.tabla.identify_region(evento.x, evento.y) != "cell":
             return
-        if evento.state & 0x0005:   # Ctrl o Mayús: seleccionar varias filas sin cambiar marcas
+        if evento.state & MASCARA_SELECCION:   # Ctrl (⌘ en macOS) o Mayús: seleccionar varias filas sin cambiar marcas
             return
         fila = self.tabla.identify_row(evento.y)
         if fila:
@@ -1775,12 +1794,20 @@ class App:
         v.transient(self.root)
         v.after(50, v.lift)
         ctk.CTkLabel(v, text=_('Hay una versión nueva: {0}').format(info['version']), font=fuente(18, "bold")).pack(pady=(22, 4))
+        if PORTABLE:
+            archivo, consejo = (_(' (archivo «Portable» .zip).'),
+                                _('Para conservar ajustes y claves, copia la carpeta «datos» a la versión nueva.'))
+        elif plataforma.MAC:
+            archivo, consejo = (_(' (archivo «Mac» .dmg).'),
+                                _('Arrástrala a Aplicaciones para sustituir la anterior: tus ajustes y claves se conservan.'))
+        elif plataforma.LINUX:
+            archivo, consejo = (_(' (archivo «Linux» .AppImage o .tar.gz).'),
+                                _('Tus ajustes y claves se conservan: se guardan aparte del programa.'))
+        else:
+            archivo, consejo = _(' (archivo «Setup» .exe).'), _('Instálala encima: tus ajustes y claves se conservan.')
         ctk.CTkLabel(v, text=_('Tienes la {0}. Descárgala desde la página oficial del proyecto en GitHub').format(__version__)
-                             + (_(' (archivo «Portable» .zip).') if PORTABLE else _(' (archivo «Setup» .exe).')),
-                     font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20)
-        ctk.CTkLabel(v, text=_('Para conservar ajustes y claves, copia la carpeta «datos» a la versión nueva.') if PORTABLE
-                     else _('Instálala encima: tus ajustes y claves se conservan.'),
-                     font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20, pady=(6, 0))
+                             + archivo, font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20)
+        ctk.CTkLabel(v, text=consejo, font=fuente(12), text_color=TEXTO_SUAVE, wraplength=480).pack(padx=20, pady=(6, 0))
         fila = ctk.CTkFrame(v, fg_color="transparent")
         fila.pack(pady=20)
 
@@ -1817,14 +1844,44 @@ class App:
         self.root.mainloop()
 
 
+def prueba_ventana(resultado, segundos=8):
+    """Abre la ventana, espera unos segundos y la cierra, anotando en «resultado» lo que se ha cargado.
+
+    Sirve para comprobar, al compilar en macOS y Linux, que el programa empaquetado llega a mostrar la
+    interfaz (Tk, CustomTkinter y arrastrar y soltar), cosa que la autoprueba no mira porque no abre ventanas."""
+    app = App()
+    estado = {"ok": False}
+
+    def cerrar():
+        try:
+            app.root.update()
+            lineas = [f"Anonimizador {__version__} - ventana abierta",
+                      f"Sistema: {sys.platform}", f"Tk: {app.root.tk.call('info', 'patchlevel')}",
+                      f"Letra: {plataforma.familia_letra()}", f"Arrastrar y soltar (tkdnd): {getattr(app.root, 'TkdndVersion', None) or 'no disponible'}",
+                      f"Tamaño: {app.root.winfo_width()}x{app.root.winfo_height()}"]
+            Path(resultado).write_text("\n".join(lineas) + "\n", encoding="utf-8")
+            estado["ok"] = app.root.winfo_width() > 100
+        finally:
+            app.root.destroy()
+
+    app.root.after(segundos * 1000, cerrar)
+    app.ejecutar()
+    return 0 if estado["ok"] else 1
+
+
 def main():
-    """Punto de entrada. Opciones: --autotest [carpeta] (prueba completa), --version, o rutas de archivos
-    que se añaden a la lista al abrir (así funciona «Enviar a > Anonimizador»).
+    """Punto de entrada. Opciones: --autotest [carpeta] (prueba completa), --prueba-ventana archivo (abre y
+    cierra la ventana), --version, o rutas de archivos que se añaden a la lista al abrir (así funciona
+    «Enviar a > Anonimizador» en Windows).
     """
     if "--autotest" in sys.argv:
         from .autotest import ejecutar
         i = sys.argv.index("--autotest")
         sys.exit(ejecutar(sys.argv[i + 1] if len(sys.argv) > i + 1 else None))
+    if "--prueba-ventana" in sys.argv:
+        i = sys.argv.index("--prueba-ventana")
+        destino = sys.argv[i + 1] if len(sys.argv) > i + 1 else "prueba_ventana.txt"
+        sys.exit(prueba_ventana(destino))
     if "--version" in sys.argv:
         print(__version__)
         return

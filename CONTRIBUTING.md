@@ -75,9 +75,16 @@ las pruebas, empaqueta con PyInstaller, hace la autoprueba del programa empaquet
 todos los componentes (`instalador/recoger_licencias.py`) y crea `dist\Anonimizador_Setup_<versión>.exe` con
 Inno Setup.
 
-Las versiones publicadas las compila GitHub Actions (`.github/workflows/instalador.yml`) en Windows: mismo
-proceso, más la versión portable (zip), las huellas `.sha256` y el informe de precisión. Se lanza a mano desde
-la pestaña *Actions* indicando la versión (por ejemplo `v4.7.1`), y las notas de la versión se toman de
+En macOS o Linux, `bash instalador/empaquetar_mac_linux.sh` hace lo mismo y crea un `.dmg` (Mac) o un
+`.AppImage` y un `.tar.gz` (Linux). Los códigos que solo cambian según el sistema (carpeta de datos, letra,
+atajos ⌘, idioma de macOS) están en `anonimizador/plataforma.py`.
+
+Las versiones publicadas las compila GitHub Actions (`.github/workflows/instalador.yml`) en Windows, macOS
+(chip Apple e Intel) y Linux a la vez: mismo proceso, más la versión portable (zip), las huellas `.sha256` y el
+informe de precisión. El paquete de Mac se firma «ad hoc» (sin certificado de Apple), así que el usuario tiene
+que permitirlo la primera vez en *Privacidad y seguridad*. Con «prueba» como versión, los paquetes y una captura
+de la ventana en cada sistema quedan en los artefactos de la ejecución, sin publicar nada. Se lanza a mano desde
+la pestaña *Actions* indicando la versión (por ejemplo `v4.8.0`), y las notas de la versión se toman de
 `.github/notas/<versión>.md`.
 
 Para publicar una versión nueva:

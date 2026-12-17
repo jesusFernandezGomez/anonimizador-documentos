@@ -62,7 +62,7 @@ if exist "%ISCC%" (
   echo.
   echo ============================================================
   echo   LISTO. Instalador creado en la carpeta dist:
-  echo   Anonimizador_Setup_4.7.1.exe  ^(doble clic para instalar^)
+  echo   Anonimizador_Setup_4.8.0.exe  ^(doble clic para instalar^)
   echo ============================================================
 ) else (
   echo No se pudo instalar Inno Setup. El programa funciona igualmente desde:

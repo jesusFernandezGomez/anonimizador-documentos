@@ -1,0 +1,4 @@
+#!/bin/sh
+# Arranque del AppImage del Anonimizador: abre el programa que va dentro.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/anonimizador/Anonimizador" "$@"

@@ -1,0 +1,20 @@
+ANONIMIZADOR DE DOCUMENTOS PARA LINUX
+
+Hay dos formas de usarlo:
+
+1. Sin instalar: haz doble clic en «Anonimizador» dentro de esta carpeta
+   (o, en una terminal:  ./Anonimizador).
+
+2. Instalado en el menú de aplicaciones (solo para tu usuario, sin contraseña de administrador):
+   abre una terminal en esta carpeta y escribe   ./instalar.sh
+   Para quitarlo, escribe en una terminal:         ~/.local/lib/anonimizador/instalar.sh --desinstalar
+
+Los ajustes, el registro de errores y las tablas de correspondencias (claves para restaurar los datos)
+se guardan en ~/.local/share/Anonimizador. La subcarpeta «claves» contiene los datos reales que has
+ocultado: protégela, no la compartas y no la subas nunca a la IA.
+
+Funciona en distribuciones de 64 bits (x86_64) con glibc 2.35 o posterior: Ubuntu 22.04 o posterior,
+Debian 12, Fedora 36, Linux Mint 21 y similares.
+
+Licencia: GNU AGPL-3.0 o posterior (LICENSE.txt). Lee el aviso legal (AVISO_LEGAL.txt): es una herramienta
+de ayuda, sin garantía; revisa siempre el resultado antes de compartirlo.
