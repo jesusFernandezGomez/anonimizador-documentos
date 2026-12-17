@@ -36,7 +36,8 @@ def carpeta_datos_sistema(entorno=None, casa=None, plataforma=None):
     if plataforma == "darwin":
         return casa / "Library" / "Application Support" / APP
     xdg = entorno.get("XDG_DATA_HOME", "").strip()
-    return (Path(xdg) if xdg and Path(xdg).is_absolute() else casa / ".local" / "share") / APP
+    # La especificación XDG solo admite rutas absolutas (en Linux, las que empiezan por «/»)
+    return (Path(xdg) if xdg.startswith("/") else casa / ".local" / "share") / APP
 
 
 def carpeta_portable():
