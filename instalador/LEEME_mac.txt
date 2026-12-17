@@ -1,0 +1,32 @@
+ANONIMIZADOR DE DOCUMENTOS PARA MAC
+
+INSTALAR
+1. Arrastra «Anonimizador» a la carpeta «Aplicaciones» (el atajo que hay en esta misma ventana).
+
+ABRIRLO LA PRIMERA VEZ
+El programa es gratuito y no está firmado con un certificado de Apple, así que la primera vez el Mac
+avisa de que «no se puede verificar» y no lo abre. Es normal. Para permitirlo (solo hace falta una vez):
+
+1. Abre «Anonimizador» desde Aplicaciones. Saldrá el aviso: pulsa «OK» o «Hecho» (no «Trasladar a la
+   papelera»).
+2. Abre el menú Apple () > Ajustes del Sistema > Privacidad y seguridad.
+3. Baja hasta el apartado «Seguridad». Verás «Se ha bloqueado "Anonimizador"...». Pulsa «Abrir igualmente».
+4. Escribe la contraseña de tu Mac (o usa Touch ID) y pulsa «Abrir igualmente» otra vez.
+
+A partir de ahí se abre con doble clic, como cualquier otra aplicación.
+
+Si prefieres la Terminal, esta orden hace lo mismo que los pasos 2 a 4:
+    xattr -dr com.apple.quarantine /Applications/Anonimizador.app
+
+DÓNDE SE GUARDAN TUS DATOS
+Los ajustes, el registro de errores y las tablas de correspondencias (claves para restaurar los datos)
+se guardan en ~/Library/Application Support/Anonimizador. La subcarpeta «claves» contiene los datos reales
+que has ocultado: protégela, no la compartas y no la subas nunca a la IA.
+
+Requiere macOS 14 (Sonoma) o posterior en los Mac con chip Apple, y macOS 13 (Ventura) o posterior en los
+Mac con Intel. Hay dos descargas: «arm64» para Mac con chip Apple (M1, M2, M3,
+M4...) e «x86_64» para Mac con procesador Intel. Si no sabes cuál es el tuyo: menú Apple () > Acerca de
+este Mac; si pone «Chip Apple», descarga la arm64.
+
+Licencia: GNU AGPL-3.0 o posterior (LICENSE.txt). Lee el aviso legal (AVISO_LEGAL.txt): es una herramienta
+de ayuda, sin garantía; revisa siempre el resultado antes de compartirlo.

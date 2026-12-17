@@ -5,7 +5,7 @@
 <p align="center"><strong>Anonymize documents on your PC before you upload them to an AI, offline.</strong></p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-free-16a34a?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows%2C%20Mac%20and%20Linux-free-16a34a?style=for-the-badge" alt="Download for Windows, Mac and Linux"></a>
 </p>
 
 <p align="center">
@@ -20,14 +20,14 @@
 <p align="center"><img src="docs/capturas/demo_en.gif" width="880" alt="Demo: a PDF lease agreement is added, the app finds names, phone numbers, emails, IBAN and addresses, shows a before/after preview and saves the anonymized copy"></p>
 <p align="center"><sub>Demo with a lease agreement full of made-up data.</sub></p>
 
-A free, open-source Windows desktop app. It removes names, ID numbers, phone numbers, emails, bank accounts and addresses from your PDF, Word and Excel files so you can use them with ChatGPT, Claude, Gemini or Copilot without handing over personal data. Afterwards it puts the real data back into the AI's answer.
+A free, open-source desktop app for Windows, Mac and Linux. It removes names, ID numbers, phone numbers, emails, bank accounts and addresses from your PDF, Word and Excel files so you can use them with ChatGPT, Claude, Gemini or Copilot without handing over personal data. Afterwards it puts the real data back into the AI's answer.
 
 - **Offline:** everything runs on your computer. Your documents never leave your PC and no account is needed.
 - **You decide:** before saving you see the list of what will be hidden and a before/after preview.
 - **Measured in public:** every release is tested on made-up documents: 98.9 % precision and 99.8 % recall. See the [accuracy report](docs/PRECISION.md) (in Spanish).
 - **Reversible:** a mapping table stays on your PC so the real data can be restored in the AI's answer.
 
-The user interface is available in English and Spanish (menu at the top right; the first time it follows the Windows language). Detection works for Spanish, Catalan, Galician, Basque and English text.
+The user interface is available in English and Spanish (menu at the top right; the first time it follows the system language). Detection works for Spanish, Catalan, Galician, Basque and English text.
 
 [Install](#install) · [Legal notice](AVISO_LEGAL.md#english-summary) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy](CODE_SIGNING_POLICY.md#privacy-policy--política-de-privacidad)
 
@@ -65,12 +65,29 @@ Pseudonyms are consistent (the same person always gets the same made-up name) an
 - **Restore:** the mapping table is stored on your PC, outside the documents folder, and is used to restore labels or pseudonyms in the AI's answer.
 
 ## Install
-Two options are available in the latest [release](../../releases/latest):
+Everything is in the latest [release](../../releases/latest), under «Assets».
 
+### Windows 10 and 11
 - **Installer:** download `Anonimizador_Setup_X.Y.Z.exe` and double-click it. No Python or anything else needed.
 - **Portable (no install):** download `Anonimizador_Portable_X.Y.Z.zip`, unzip it anywhere (a USB stick works too) and open `Anonimizador.exe`. No administrator rights needed. Settings and mapping tables are stored in the `datos` subfolder next to the program: protect it, because it contains the real data.
 
+### Mac
+1. Download `Anonimizador_Mac_arm64_X.Y.Z.dmg` for Apple silicon Macs (M1, M2, M3, M4…) or `Anonimizador_Mac_x86_64_X.Y.Z.dmg` for Intel Macs. Not sure? Apple menu () > *About This Mac*.
+2. Open the `.dmg` and drag *Anonimizador* to *Applications*.
+3. **The first time**, macOS says it cannot verify the app, because it is not signed with an Apple certificate. Click *OK*, go to *System Settings > Privacy & Security*, scroll down to *Security* and click **Open Anyway**. You only need to do this once.
+
+Requires macOS 14 or later (13 on Intel Macs). Settings and mapping tables are stored in `~/Library/Application Support/Anonimizador`.
+
+### Linux
+- **AppImage (easiest):** download `Anonimizador_Linux_x86_64_X.Y.Z.AppImage`, make it executable (right-click > *Properties* > *Allow executing*, or `chmod +x`) and double-click it.
+- **.tar.gz folder:** download `Anonimizador_Linux_x86_64_X.Y.Z.tar.gz`, extract it and run `./instalar.sh` to add it to your applications menu (current user only, no administrator password).
+
+Works on recent 64-bit distributions (Ubuntu 22.04, Debian 12, Fedora 36, Linux Mint 21 or later). Settings and mapping tables are stored in `~/.local/share/Anonimizador`.
+
+### Verify the download
 Each file has a `.sha256` checksum. Binaries are not code-signed yet; see the [code signing policy](CODE_SIGNING_POLICY.md) for how to verify them.
+
+> The Mac version is built and tested automatically on GitHub's Mac machines (Apple silicon and Intel), but few people have tried it yet. If something goes wrong, please [let us know](../../issues/new/choose).
 
 ## Development
 How it works inside: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (in Spanish, with an English summary). Setup, tests and builds: [CONTRIBUTING.md](CONTRIBUTING.md). Requirements, design, tests and risks: [engineering docs](docs/ingenieria/README.md).

@@ -44,6 +44,20 @@ flowchart TD
 Cada paso detiene la compilación si falla. Los mismos pasos, salvo la publicación, están en
 `CREAR_INSTALADOR.bat` para compilar a mano en un PC con Windows.
 
+En macOS y Linux los pasos de empaquetado los hace `instalador/empaquetar_mac_linux.sh`: PyInstaller en modo
+carpeta (`Anonimizador.app` en macOS), licencias, autoprueba, prueba de la ventana (`--prueba-ventana`: abre la
+interfaz, comprueba Tk, la letra y el arrastrar y soltar, y la cierra) y el paquete final:
+
+| Sistema | Paquete | Notas |
+|---|---|---|
+| macOS chip Apple (`macos-15`) | `Anonimizador_Mac_arm64_<v>.dmg` | Firma *ad hoc* (`codesign -s -`), sin certificado de Apple ni notarización: el usuario lo permite una vez en *Privacidad y seguridad*. La versión mínima de macOS se calcula a partir de las bibliotecas incluidas. |
+| macOS Intel (`macos-15-intel`) | `Anonimizador_Mac_x86_64_<v>.dmg` | onnxruntime ya no publica versiones para Intel desde la 1.23, así que pip instala la 1.23.x. |
+| Linux x86_64 (`ubuntu-22.04`) | `Anonimizador_Linux_x86_64_<v>.AppImage` y `.tar.gz` | Se compila en Ubuntu 22.04 para que funcione con glibc 2.35 o posterior. El `.tar.gz` lleva `instalar.sh` (menú de aplicaciones, solo el usuario actual). |
+
+Lo que depende del sistema está en `anonimizador/plataforma.py`: carpeta de datos (`%APPDATA%`,
+`~/Library/Application Support`, `$XDG_DATA_HOME`), letra de la interfaz, tecla de los atajos (⌘ en macOS) e
+idioma del sistema en macOS (`AppleLanguages`, porque los programas abiertos desde el Finder no reciben `LANG`).
+
 Opciones relevantes de PyInstaller: modo carpeta (no un único `.exe`, que se descomprimiría en la temporal en
 cada arranque), sin consola, recopilación completa de `onnxruntime`, `tokenizers`, `customtkinter`,
 `tkinterdnd2`, `pptx` y `extract_msg`, y exclusión de spaCy, PyTorch, TensorFlow, matplotlib y pytest para no
@@ -53,7 +67,7 @@ inflar el tamaño.
 
 | Flujo | Disparador | Qué hace |
 |---|---|---|
-| `instalador.yml` | A mano (*workflow_dispatch*) con la etiqueta de versión, o al publicar una versión | Compila en `windows-latest`, ejecuta pruebas, informe y autoprueba, y publica instalador, portable, huellas e informe. Con la etiqueta `prueba` compila sin publicar. |
+| `instalador.yml` | A mano (*workflow_dispatch*) con la etiqueta de versión, o al publicar una versión | Compila en `windows-latest`, `macos-15`, `macos-15-intel` y `ubuntu-22.04` a la vez, ejecuta pruebas, informe y autoprueba, y publica instalador, portable, `.dmg`, `.AppImage`, `.tar.gz`, huellas e informe. Los paquetes de Mac y Linux se adjuntan al final, cuando la versión ya existe. Con la etiqueta `prueba` compila sin publicar y deja paquetes y capturas en los artefactos. |
 | `seguridad.yml` | Cada lunes, al cambiar `requirements.txt` o a mano | `pip-audit` sobre las dependencias que van dentro del programa. Si encuentra una vulnerabilidad, falla y GitHub avisa por correo. |
 
 La firma de código con SignPath está preparada en el flujo pero desactivada: solo se activa si existe la variable
@@ -65,9 +79,10 @@ publican sin firmar, con su huella SHA-256 para comprobarlos.
 1. Subir el número de versión en los archivos de 4.2.
 2. Escribir las novedades en `LEEME.txt` y en `.github/notas/v<versión>.md` (formato: descarga, aviso de
    SmartScreen, novedades de esta y de las versiones anteriores).
-3. Confirmar los cambios en `main` y lanzar el flujo «Crear instalador de Windows» con la etiqueta `v<versión>`.
-4. Comprobar en la página de la versión que están los cinco archivos: `Setup .exe`, `Portable .zip`, sus dos
-   `.sha256` e `informe_precision.md`.
+3. Confirmar los cambios en `main` y lanzar el flujo «Crear instaladores (Windows, Mac y Linux)» con la
+   etiqueta `v<versión>`.
+4. Comprobar en la página de la versión que están los archivos: `Setup .exe`, `Portable .zip`, los dos `.dmg`
+   de Mac, el `.AppImage` y el `.tar.gz` de Linux, la huella `.sha256` de cada uno e `informe_precision.md`.
 
 Las versiones se publican como estables y la más reciente se marca como *latest*, que es la que consulta el aviso
 de versiones nuevas.

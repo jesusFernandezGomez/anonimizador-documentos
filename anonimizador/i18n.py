@@ -4,12 +4,14 @@ Los textos se escriben en español en el código y se pasan por ``_()``. Si el i
 devuelve la traducción de ``EN``; si falta alguna, se muestra el texto en español (nunca falla).
 
 El idioma se guarda en la configuración («idioma»: "es" o "en"). Si no se ha elegido, se usa el del sistema:
-español para Windows en español, catalán, gallego o euskera, e inglés para cualquier otro idioma. La variable de
+español si el sistema (Windows, macOS o Linux) está en español, catalán, gallego o euskera, e inglés para cualquier otro idioma. La variable de
 entorno ANONIMIZADOR_IDIOMA tiene prioridad (útil para pruebas).
 """
 import locale
 import os
 import sys
+
+from .plataforma import idioma_mac, texto_atajos
 
 IDIOMAS = {"es": "Español", "en": "English"}
 _actual = "es"
@@ -19,14 +21,14 @@ _LANGID_ES = {0x0A, 0x03, 0x56, 0x2D}  # español, catalán, gallego, euskera
 
 
 def idioma_sistema() -> str:
-    """«es» si Windows (o el entorno en Linux/macOS) está en español, catalán, gallego o euskera; si no, «en»."""
+    """«es» si Windows (o el entorno en Linux, o los ajustes de idioma de macOS) está en español, catalán, gallego o euskera; si no, «en»."""
     try:
         if sys.platform.startswith("win"):
             import ctypes
             lid = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF
             return "es" if lid in _LANGID_ES else "en"
         loc = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG")
-               or (locale.getlocale()[0] or ""))
+               or idioma_mac() or (locale.getlocale()[0] or ""))
         if not loc or loc.split(".")[0] in ("C", "POSIX"):
             return "es"
         return "es" if loc[:2].lower() in ("es", "ca", "gl", "eu") else "en"
@@ -48,10 +50,11 @@ def actual() -> str:
 
 
 def _(texto: str) -> str:
-    """Traduce un texto de la interfaz al idioma actual. Si no hay traducción, devuelve el original."""
+    """Traduce un texto de la interfaz al idioma actual. Si no hay traducción, devuelve el original.
+    En macOS, los atajos «Ctrl» de los textos de ayuda se muestran como «⌘»."""
     if _actual == "en":
-        return EN.get(texto, texto)
-    return texto
+        texto = EN.get(texto, texto)
+    return texto_atajos(texto)
 
 
 def texto_reinicio(codigo: str) -> str:
@@ -272,6 +275,7 @@ EN = {
     "Todo se hace en tu PC. Ningún documento sale de tu equipo.":
         "Everything happens on your PC. No document ever leaves your computer.",
     "Arrastra tus documentos": "Drop your documents",
+    "PDF, Word, Excel, CSV o TXT. También carpetas enteras.": "PDF, Word, Excel, CSV or TXT. Whole folders too.",
     "PDF, Word, Excel, CSV o TXT. También carpetas enteras, o usa clic derecho > Enviar a > Anonimizador en el Explorador.":
         "PDF, Word, Excel, CSV or TXT. Whole folders too, or right-click > Send to > Anonimizador in File Explorer.",
     "Revisa lo detectado": "Review what was found",
@@ -347,6 +351,12 @@ EN = {
         "You have {0}. Download it from the project's official GitHub page",
     " (archivo «Portable» .zip).": " (“Portable” .zip file).",
     " (archivo «Setup» .exe).": " (“Setup” .exe file).",
+    " (archivo «Mac» .dmg).": " (“Mac” .dmg file).",
+    " (archivo «Linux» .AppImage o .tar.gz).": " (“Linux” .AppImage or .tar.gz file).",
+    "Arrástrala a Aplicaciones para sustituir la anterior: tus ajustes y claves se conservan.":
+        "Drag it to Applications to replace the old one: your settings and keys are kept.",
+    "Tus ajustes y claves se conservan: se guardan aparte del programa.":
+        "Your settings and keys are kept: they are stored separately from the program.",
     "Para conservar ajustes y claves, copia la carpeta «datos» a la versión nueva.":
         "To keep your settings and keys, copy the “datos” folder to the new version.",
     "Instálala encima: tus ajustes y claves se conservan.": "Install it over this one: your settings and keys are kept.",

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Anonimizador
+Name[es]=Anonimizador de documentos
+GenericName=Document Anonymizer
+GenericName[es]=Anonimizador de documentos
+Comment=Anonymize documents before uploading them to an AI, offline
+Comment[es]=Quita los datos personales de tus documentos antes de subirlos a la IA, sin conexión
+Exec=anonimizador %F
+Icon=anonimizador
+Terminal=false
+Categories=Office;Utility;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;message/rfc822;text/plain;text/csv;text/markdown;
+StartupWMClass=Anonimizador
+X-AppImage-Version=0

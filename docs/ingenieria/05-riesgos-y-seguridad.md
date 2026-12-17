@@ -44,6 +44,7 @@
 | El modelo deja de estar disponible en Hugging Face | Revisión fija y huellas en `descargar_modelo.py`; el programa funciona con reglas si falta. |
 | Un solo mantenedor | Documentación de ingeniería, guía de contribución y pruebas automáticas. |
 | SmartScreen avisa al instalar (sin firma) | Explicado en las notas de cada versión; huellas SHA-256. |
+| macOS no abre el programa la primera vez (sin certificado de Apple ni notarización) | Firma *ad hoc*; pasos de «Abrir igualmente» en el README, en las notas de la versión y en un LEEME dentro del `.dmg`. |
 
 ## 5.5 Notificación de vulnerabilidades
 
