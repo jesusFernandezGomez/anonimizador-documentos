@@ -67,7 +67,7 @@ diferencial).
 | RNF-04 | Rendimiento | Un documento de unas 6.000 letras se analiza en pocos segundos en un PC normal (modelo de nombres ≈ 1 s). | `tests/precision/medir.py --comparar` mide los tiempos. |
 | RNF-05 | Tamaño | Instalador por debajo de 200 MB. | Tamaño del recurso en cada versión (4.7.1: 188 MB). |
 | RNF-06 | Usabilidad | Uso sin formación: arrastrar, revisar, guardar. Ayuda de bienvenida en 4 pasos. | Revisión de la interfaz. |
-| RNF-07 | Portabilidad | Windows 10/11 de 64 bits, macOS 14+ (chip Apple) o 13+ (Intel) y Linux de 64 bits con glibc 2.35+, sin permisos de administrador ni Python instalado. | Compilación en `windows-latest`, `macos-15`, `macos-15-intel` y `ubuntu-22.04`, con autoprueba del ejecutable y prueba de la ventana. |
+| RNF-07 | Portabilidad | Windows 10/11 de 64 bits, macOS 14+ (chip Apple o Intel) y Linux de 64 bits con glibc 2.35+, sin permisos de administrador ni Python instalado. | Compilación en `windows-latest`, `macos-15`, `macos-15-intel` y `ubuntu-22.04`, con autoprueba del ejecutable y prueba de la ventana. |
 | RNF-08 | Fiabilidad | Si un archivo falla, los demás se procesan y el fallo se explica; nunca se deja un archivo a medio anonimizar. | `test_fallo_no_deja_archivo_a_medio_hacer`. |
 | RNF-09 | Mantenibilidad | Código documentado, pruebas automáticas y compilación reproducible. | [CONTRIBUTING.md](../../CONTRIBUTING.md); flujo de GitHub Actions. |
 | RNF-10 | Licencias | Distribuir bajo AGPL-3.0-or-later con los textos de licencia de todos los componentes. | Carpeta `licencias` generada al compilar; [LICENCIAS_TERCEROS.md](../../LICENCIAS_TERCEROS.md). |

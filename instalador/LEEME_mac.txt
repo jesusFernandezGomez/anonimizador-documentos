@@ -23,8 +23,7 @@ Los ajustes, el registro de errores y las tablas de correspondencias (claves par
 se guardan en ~/Library/Application Support/Anonimizador. La subcarpeta «claves» contiene los datos reales
 que has ocultado: protégela, no la compartas y no la subas nunca a la IA.
 
-Requiere macOS 14 (Sonoma) o posterior en los Mac con chip Apple, y macOS 13 (Ventura) o posterior en los
-Mac con Intel. Hay dos descargas: «arm64» para Mac con chip Apple (M1, M2, M3,
+Requiere macOS 14 (Sonoma) o posterior. Hay dos descargas: «arm64» para Mac con chip Apple (M1, M2, M3,
 M4...) e «x86_64» para Mac con procesador Intel. Si no sabes cuál es el tuyo: menú Apple () > Acerca de
 este Mac; si pone «Chip Apple», descarga la arm64.
 

@@ -75,7 +75,7 @@ Todo se descarga de la última [versión publicada](../../releases/latest), en e
 2. Abre el `.dmg` y arrastra *Anonimizador* a la carpeta *Aplicaciones*.
 3. **La primera vez** el Mac dice que no puede verificar el programa, porque no está firmado con un certificado de Apple. Pulsa *OK*, ve a *Ajustes del Sistema > Privacidad y seguridad*, baja hasta *Seguridad* y pulsa **Abrir igualmente**. Solo hace falta una vez.
 
-Necesita macOS 14 o posterior (13 en los Mac con Intel). Los ajustes y las tablas de correspondencias se guardan en `~/Library/Application Support/Anonimizador`.
+Necesita macOS 14 (Sonoma) o posterior. Los ajustes y las tablas de correspondencias se guardan en `~/Library/Application Support/Anonimizador`.
 
 ### Linux
 - **AppImage (lo más fácil):** descarga `Anonimizador_Linux_x86_64_X.Y.Z.AppImage`, dale permiso de ejecución (clic derecho > *Propiedades* > *Permitir ejecutar*, o `chmod +x` en una terminal) y ábrelo con doble clic.

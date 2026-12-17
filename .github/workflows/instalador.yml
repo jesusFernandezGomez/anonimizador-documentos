@@ -248,20 +248,24 @@ jobs:
 
       - name: Captura de la ventana (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 5
         run: |
-          dist/Anonimizador.app/Contents/MacOS/Anonimizador --prueba-ventana "$RUNNER_TEMP/ventana.txt" &
+          dist/Anonimizador.app/Contents/MacOS/Anonimizador --prueba-ventana "$RUNNER_TEMP/ventana.txt" & APP=$!
           sleep 6
           screencapture -x "dist/captura_${{ matrix.clave }}.png" || true
-          wait
+          wait $APP
 
       - name: Captura de la ventana (Linux)
         if: runner.os == 'Linux'
+        timeout-minutes: 5
         run: |
-          Xvfb :99 -screen 0 1280x900x24 & sleep 2
-          DISPLAY=:99 dist/Anonimizador/Anonimizador --prueba-ventana "$RUNNER_TEMP/ventana.txt" &
+          Xvfb :99 -screen 0 1280x900x24 & XVFB=$!
+          sleep 2
+          DISPLAY=:99 dist/Anonimizador/Anonimizador --prueba-ventana "$RUNNER_TEMP/ventana.txt" & APP=$!
           sleep 6
           DISPLAY=:99 python -c "from PIL import ImageGrab; ImageGrab.grab(xdisplay=':99').save('dist/captura_${{ matrix.clave }}.png')" || true
-          wait
+          wait $APP
+          kill $XVFB || true
 
       - name: Guardar el paquete
         uses: actions/upload-artifact@v4

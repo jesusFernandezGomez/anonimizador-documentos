@@ -76,7 +76,7 @@ Everything is in the latest [release](../../releases/latest), under «Assets».
 2. Open the `.dmg` and drag *Anonimizador* to *Applications*.
 3. **The first time**, macOS says it cannot verify the app, because it is not signed with an Apple certificate. Click *OK*, go to *System Settings > Privacy & Security*, scroll down to *Security* and click **Open Anyway**. You only need to do this once.
 
-Requires macOS 14 or later (13 on Intel Macs). Settings and mapping tables are stored in `~/Library/Application Support/Anonimizador`.
+Requires macOS 14 (Sonoma) or later. Settings and mapping tables are stored in `~/Library/Application Support/Anonimizador`.
 
 ### Linux
 - **AppImage (easiest):** download `Anonimizador_Linux_x86_64_X.Y.Z.AppImage`, make it executable (right-click > *Properties* > *Allow executing*, or `chmod +x`) and double-click it.
