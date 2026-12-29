@@ -106,6 +106,8 @@ Para publicar una versión nueva:
 
 El flujo `.github/workflows/seguridad.yml` revisa cada lunes, con `pip-audit`, si alguna librería que va dentro
 del programa tiene una vulnerabilidad conocida. Si encuentra alguna, falla y GitHub avisa por correo.
+Se exceptúa temporalmente CVE-2026-137940 de Pillow: no hay versión corregida y el programa no usa la API
+`ImageMath` afectada. Cuando se publique una corrección, actualiza el requisito de Pillow y elimina la excepción.
 
 ## Licencia
 
